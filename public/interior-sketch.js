@@ -284,7 +284,10 @@ function drawSketch() {
     <p class="note" style="text-align:center;margin:6px 0 24px">Simple rectangle? <a href="#" onclick="event.preventDefault();manualRoomModal(sk.property)">Enter length &times; width</a></p>`;
 
   document.getElementById('skFloor')?.addEventListener('change', syncFloor);
-  if (touch && sk.phase === 'measure') updateMeasure();
+  if (touch && sk.phase === 'measure') {
+    updateMeasure();
+    if (!sk.walls.some(w => w.len > 0)) setTimeout(() => document.getElementById('tFt0')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 150);
+  }
 }
 
 function setSketchMode(mode) {
@@ -392,7 +395,9 @@ function measureSection() {
   return `
     <div class="plan" id="skPlan"></div>
     <div class="card card-pad">
-      <div class="wall-head">Wall lengths<span class="note">Measure every wall except <b>any two</b> &mdash; leave those blank and they're calculated. Best: two walls that meet at a corner.</span></div>
+      <div class="wall-head">&#128207; Now enter the wall lengths<span class="note">${sk.walls.length - 2 <= 2
+        ? `The shape is done. Tape or laser-measure <b>wall 1 and wall 2</b> and type them in &mdash; ${sk.walls.length === 4 ? 'walls 3 and 4 fill in' : 'the rest fills in'} by themselves.`
+        : `The shape is done. Measure <b>walls 1&ndash;${sk.walls.length - 2}</b> and type them in &mdash; the last two fill in by themselves.`}</span></div>
       ${sk.walls.map((w, i) => `
         <div class="len-row" data-row="${i}">
           <div class="len-label">${i + 1}</div>
@@ -455,11 +460,15 @@ function updateMeasure() {
     if (ft) ft.placeholder = r.calc.includes(i) ? ftIn(r.lens[i]).replace(/"/, '″') : '';
   });
   let msg = '';
-  if (!r.ok) msg = r.msg;
+  if (!r.ok) {
+    const need = sk.walls.map((w, i) => i).filter(i => i < sk.walls.length - 2 && !(sk.walls[i].len > 0));
+    msg = need.length ? `Enter wall${need.length > 1 ? "s" : ""} ${need.map(i => i + 1).join(need.length === 2 ? ' and ' : ', ')} to finish.` : r.msg;
+  }
   else if (r.calc.length) msg = `<b style="color:#c4b5fd">Calculated:</b> ${r.calc.map(i => `wall ${i + 1} = ${ftIn(r.lens[i])}`).join(', ')}.`;
   if (r.ok && r.gap > 0.5) msg += ` <b style="color:#fbbf24">Off by ${ftIn(r.gap)}</b> &mdash; the walls don't quite meet. Check a length or two, or leave two walls blank to have them calculated.`;
   else if (r.ok && !r.calc.length) msg += ' <b style="color:#86efac">&#10003; All walls measured and the room closes.</b>';
   status.innerHTML = msg;
+  sk.walls.forEach((w, i) => document.querySelector(`[data-row="${i}"]`)?.classList.toggle('need', i < sk.walls.length - 2 && !(w.len > 0)));
   save.disabled = !r.ok;
   save.style.opacity = r.ok ? 1 : 0.45;
 }
