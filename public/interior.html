@@ -26,7 +26,7 @@
   .header .spacer { flex:1; }
   .hbtn { background:#334155; color:white; border:none; border-radius:8px; padding:8px 12px; font-weight:700; font-size:.85em; cursor:pointer; text-decoration:none; white-space:nowrap; }
 
-  html, body { overflow-x:hidden; }
+  html, body { overflow-x:clip; -webkit-text-size-adjust:100%; text-size-adjust:100%; }
   .logo { min-width:0; }
   @media (max-width:560px) {
     .header { gap:8px; padding-left:12px; padding-right:12px; }
@@ -70,6 +70,10 @@
 
   .plan { background:#f8fafc; border-radius:12px; margin-bottom:14px; }
   .plan svg { display:block; width:100%; height:auto; }
+  @media (orientation:landscape) and (max-height:540px) {
+    .plan svg { max-height:78vh; }
+    .header { position:static; }
+  }
 
   table.q { width:100%; border-collapse:collapse; }
   table.q td { padding:11px 16px; border-top:1px solid var(--line); font-size:.92em; }
@@ -525,7 +529,7 @@ async function render() {
 }
 window.addEventListener('hashchange', () => { document.querySelectorAll('.modal-bg').forEach(m => m.remove()); render(); });
 </script>
-<script src="/interior-sketch.js?v=4"></script>
+<script src="/interior-sketch.js?v=5"></script>
 <script>render();</script>
 </body>
 </html>
