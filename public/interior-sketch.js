@@ -594,7 +594,19 @@ async function saveSketch() {
 
 let capture = null;
 
+// Native motion (iPhone app build with CoreMotion). Falls back to the web sensors on older builds.
+let nativeMotionOK = null;
+async function nativeMotion() {
+  if (nativeMotionOK !== null) return nativeMotionOK;
+  const p = window.rtNative && window.rtNative.plugin();
+  if (!p || typeof p.startMotion !== 'function') return (nativeMotionOK = false);
+  try { await withTimeout(p.startMotion(), 1500); nativeMotionOK = true; }
+  catch { nativeMotionOK = false; }
+  return nativeMotionOK;
+}
+
 async function motionPermission() {
+  if (await nativeMotion()) return true;
   try {
     if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
       const r = await DeviceOrientationEvent.requestPermission();
@@ -628,23 +640,24 @@ function startCapture({ onDone, needMoveFrom = null }) {
   const note = () => document.getElementById('skCapNote') || { set innerHTML(v) {} };
   const samples = [];
   let sawEvent = false;
-  const onOrient = e => {
-    if (e.alpha == null) return;
+  const feed = (r, now) => {
     sawEvent = true;
-    const r = backHeading(e);
-    const now = performance.now();
     if (!r.upright) { samples.length = 0; return; }
     samples.push({ t: now, h: r.heading });
     while (samples.length && now - samples[0].t > 1400) samples.shift();
     const mean = circularMean(samples.map(s => s.h));
     const spread = Math.max(...samples.map(s => angDiff(s.h, mean)));
     if (needMoveFrom != null && angDiff(mean, needMoveFrom) < 35) return; // still on the last wall
-    if (samples.length > 15 && now - samples[0].t > 1300 && spread < 1.2) {
+    if (samples.length > 15 && now - samples[0].t > 1200 && spread < 1.5) {
       stopCapture();
       onDone(mean);
     } else if (spread >= 1.5) {
       note().innerHTML = 'Hold still&hellip;';
     }
+  };
+  const onOrient = e => {
+    if (e.alpha == null) return;
+    feed(backHeading(e), performance.now());
   };
   capture = {
     onOrient,
@@ -656,12 +669,27 @@ function startCapture({ onDone, needMoveFrom = null }) {
       note().innerHTML = 'This device isn’t sending motion data. Use <b>Turn buttons</b> instead.';
     }, 2500),
   };
-  window.addEventListener('deviceorientation', onOrient);
+  if (nativeMotionOK) {
+    const p = window.rtNative.plugin();
+    let busy = false;
+    capture.poll = setInterval(async () => {
+      if (busy || !capture) return;
+      busy = true;
+      try {
+        const m = await p.motionSample();
+        if (capture && m && m.ready) feed({ heading: m.heading, upright: m.horiz > 0.95 && Math.abs(m.vert) < 0.3 }, performance.now());
+      } catch {}
+      busy = false;
+    }, 33);
+  } else {
+    window.addEventListener('deviceorientation', onOrient);
+  }
 }
 
 function stopCapture() {
   if (!capture) return;
   window.removeEventListener('deviceorientation', capture.onOrient);
+  if (capture.poll) clearInterval(capture.poll);
   clearTimeout(capture.timer);
   capture = null;
 }
