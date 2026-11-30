@@ -245,7 +245,7 @@ async function viewSketch(pid) {
   if (!sk.property || sk.property._id !== pid) {
     const p = await api('/properties/' + pid);
     const floors = [...p.floors]; p.rooms.forEach(r => { if (!floors.includes(r.floor)) floors.push(r.floor); });
-    Object.assign(sk, { property: { ...p, floors }, name: '', floor: floors[0], ceiling: 8, mode: 'touch', walls: [], turn: 90, phase: 'walk', listening: false, drift: 0 });
+    Object.assign(sk, { property: { ...p, floors }, name: '', floor: floors[0], ceiling: 8, mode: 'touch', walls: [], turn: 90, phase: 'walk', listening: false, drift: 0, arMeasured: false });
   }
   drawSketch();
 }
@@ -294,7 +294,7 @@ function setSketchMode(mode) {
   if (mode === sk.mode) return;
   if (sk.walls.length && !confirm('Switching methods starts this room over. Continue?')) return;
   stopCapture();
-  Object.assign(sk, { mode, walls: [], turn: 90, phase: 'walk', listening: false, drift: 0 });
+  Object.assign(sk, { mode, walls: [], turn: 90, phase: 'walk', listening: false, drift: 0, arMeasured: false });
   drawSketch();
 }
 
@@ -395,9 +395,9 @@ function measureSection() {
   return `
     <div class="plan" id="skPlan"></div>
     <div class="card card-pad">
-      <div class="wall-head">&#128207; Now enter the wall lengths<span class="note">${sk.walls.length - 2 <= 2
+      <div class="wall-head">${sk.arMeasured ? '&#128207; Wall lengths <span class="note">Measured with the camera. Check them and fix any wall that looks off &mdash; leave up to two blank and they\'re recalculated.</span>' : `&#128207; Now enter the wall lengths<span class="note">${sk.walls.length - 2 <= 2
         ? `The shape is done. Tape or laser-measure <b>wall 1 and wall 2</b> and type them in &mdash; ${sk.walls.length === 4 ? 'walls 3 and 4 fill in' : 'the rest fills in'} by themselves.`
-        : `The shape is done. Measure <b>walls 1&ndash;${sk.walls.length - 2}</b> and type them in &mdash; the last two fill in by themselves.`}</span></div>
+        : `The shape is done. Measure <b>walls 1&ndash;${sk.walls.length - 2}</b> and type them in &mdash; the last two fill in by themselves.`}</span>`}</div>
       ${sk.walls.map((w, i) => `
         <div class="len-row" data-row="${i}">
           <div class="len-label">${i + 1}</div>
@@ -468,13 +468,75 @@ function updateMeasure() {
   if (r.ok && r.gap > 0.5) msg += ` <b style="color:#fbbf24">Off by ${ftIn(r.gap)}</b> &mdash; the walls don't quite meet. Check a length or two, or leave two walls blank to have them calculated.`;
   else if (r.ok && !r.calc.length) msg += ' <b style="color:#86efac">&#10003; All walls measured and the room closes.</b>';
   status.innerHTML = msg;
-  sk.walls.forEach((w, i) => document.querySelector(`[data-row="${i}"]`)?.classList.toggle('need', i < sk.walls.length - 2 && !(w.len > 0)));
+  sk.walls.forEach((w, i) => document.querySelector(`[data-row="${i}"]`)?.classList.toggle('need', !sk.arMeasured && i < sk.walls.length - 2 && !(w.len > 0)));
   save.disabled = !r.ok;
   save.style.opacity = r.ok ? 1 : 0.45;
 }
 
+/* ── Camera-tracked walk (iPhone app) ──
+   The app's native screen records, for each wall touch, where the phone was
+   (metres on the floor plane) and which way the wall faces. Each wall is a
+   line through its touch point; corners are where neighbouring lines meet,
+   and the wall lengths fall out of the corners. */
+let arWalkOK = null;
+async function arWalkAvailable() {
+  if (arWalkOK !== null) return arWalkOK;
+  const p = window.rtNative && window.rtNative.plugin();
+  if (!p || typeof p.walkRoom !== 'function') return (arWalkOK = false);
+  try { arWalkOK = !!(await withTimeout(p.walkSupported(), 1500)).supported; } catch { arWalkOK = false; }
+  return arWalkOK;
+}
+
+function roomFromTouches(touches) {
+  const FT = 3.28084;
+  const GAP = 0.01; // the tracked camera sits ~1 cm in front of the wall when the phone is pressed on it
+  sk.walls = touches.map(t => {
+    const raw = norm360(t.heading + 90), o = rad(t.heading);
+    return { raw, heading: raw, len: null, x: (t.x + GAP * Math.sin(o)) * FT, y: (t.y + GAP * Math.cos(o)) * FT };
+  });
+  sk.drift = 0;
+  // Square the corners to the room's best-fit grid (average of all walls, mod 90°),
+  // so a small error on any one wall doesn't tilt the rest.
+  let cx = 0, cy = 0;
+  sk.walls.forEach(w => { cx += Math.cos(rad(w.raw * 4)); cy += Math.sin(rad(w.raw * 4)); });
+  const grid = norm360(Math.atan2(cy, cx) * 180 / Math.PI / 4);
+  sk.walls.forEach(w => {
+    const rel = norm360(w.raw - grid), snap = Math.round(rel / 90) * 90;
+    w.heading = angDiff(rel, snap) <= 20 ? norm360(grid + snap) : w.raw;
+  });
+  const N = sk.walls.length;
+  const dir = w => [Math.sin(rad(w.heading)), Math.cos(rad(w.heading))];
+  const corner = (a, b) => {               // where wall a's line meets wall b's line
+    const d1 = dir(a), d2 = dir(b);
+    const cross = d1[0] * d2[1] - d1[1] * d2[0];
+    if (Math.abs(cross) < 0.15) return [(a.x + b.x) / 2, (a.y + b.y) / 2];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const t = (dx * d2[1] - dy * d2[0]) / cross;
+    return [a.x + t * d1[0], a.y + t * d1[1]];
+  };
+  const C = sk.walls.map((w, i) => corner(w, sk.walls[(i + 1) % N]));   // C[i] = end of wall i
+  sk.walls.forEach((w, i) => {
+    const s0 = C[(i - 1 + N) % N], e = C[i];
+    w.len = Math.round(Math.hypot(e[0] - s0[0], e[1] - s0[1]) * 24) / 24;   // nearest half inch
+  });
+  sk.arMeasured = true;
+}
+
+async function arWalk() {
+  const p = window.rtNative.plugin();
+  let r;
+  try { r = await p.walkRoom(); }
+  catch (e) { toast((e && e.message) || 'Wall walk failed'); return; }
+  if (!r || r.cancelled || !r.touches) return;
+  if (r.touches.length < 3) return toast('Touch at least 3 walls');
+  roomFromTouches(r.touches);
+  Object.assign(sk, { phase: 'measure', listening: false });
+  drawSketch();
+}
+
 async function startWalk() {
   if (sk.listening) return;
+  if (sk.phase !== 'check' && await arWalkAvailable()) return arWalk();
   if (!(await motionPermission())) return;
   unlockAudio();
   sk.listening = true;
@@ -536,7 +598,7 @@ function skipCheck() {
 
 function rewalk() {
   if (!confirm('Walk the room again? Lengths you entered will be cleared.')) return;
-  Object.assign(sk, { walls: [], phase: 'walk', listening: false, drift: 0 });
+  Object.assign(sk, { walls: [], phase: 'walk', listening: false, drift: 0, arMeasured: false });
   drawSketch();
 }
 
