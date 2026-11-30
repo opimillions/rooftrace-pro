@@ -339,7 +339,7 @@ final class WallWalkModel: NSObject, ObservableObject, ARSessionDelegate {
         let m = cam.transform
         // The back camera looks along -Z of the camera transform: out through the wall when pressed on it.
         let fx = Double(-m.columns.2.x), fy = Double(-m.columns.2.y), fz = Double(-m.columns.2.z)
-        let horiz = (fx * fx + fz * fz).squareRoot()
+        let horiz: Double = (fx * fx + fz * fz).squareRoot()
         let upright = horiz > 0.95 && abs(fy) < 0.3
         if !upright {
             samples.removeAll()
@@ -348,18 +348,30 @@ final class WallWalkModel: NSObject, ObservableObject, ARSessionDelegate {
         }
         if needRelease { return }
         // Floor-plane coordinates: X = x, Y = -z, so headings run clockwise like a compass.
-        var h = atan2(fx, -fz) * 180 / .pi
+        var h: Double = atan2(fx, -fz) * 180 / Double.pi
         if h < 0 { h += 360 }
         samples.append(Sample(t: t, x: Double(m.columns.3.x), y: Double(-m.columns.3.z), h: h))
         while let first = samples.first, t - first.t > 1.3 { samples.removeFirst() }
         guard samples.count >= 20, let first = samples.first, t - first.t > 1.1 else { return }
 
         var sx = 0.0, sy = 0.0
-        for s in samples { sx += sin(s.h * .pi / 180); sy += cos(s.h * .pi / 180) }
-        var mean = atan2(sx, sy) * 180 / .pi
+        for s in samples {
+            let r: Double = s.h * Double.pi / 180
+            sx += sin(r)
+            sy += cos(r)
+        }
+        var mean: Double = atan2(sx, sy) * 180 / Double.pi
         if mean < 0 { mean += 360 }
-        let spread = samples.map { angleDiff($0.h, mean) }.max() ?? 99
-        let move = samples.map { (($0.x - first.x) * ($0.x - first.x) + ($0.y - first.y) * ($0.y - first.y)).squareRoot() }.max() ?? 99
+        var spread = 0.0
+        var move = 0.0
+        for s in samples {
+            let dh: Double = angleDiff(s.h, mean)
+            let dx: Double = s.x - first.x
+            let dy: Double = s.y - first.y
+            let dist: Double = (dx * dx + dy * dy).squareRoot()
+            spread = max(spread, dh)
+            move = max(move, dist)
+        }
         guard spread < 2.0, move < 0.04 else { return }
 
         // Still on the wall we just saved? Wait for the next one.
