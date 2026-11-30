@@ -16,6 +16,13 @@ function scanLink(property) {
 async function scanModal(property) {
   // Inside the RoofTrace Pro iPhone app: scan right here with the built-in LiDAR scanner.
   if (window.rtNative && window.rtNative.plugin()) return nativeScan(property);
+  // In the iPhone app but the scanner bridge didn't load: never send them to the old separate app.
+  if (window.rtNative && window.rtNative.inApp) {
+    return openModal(`<h2>&#128241; Scanner didn't load</h2>
+      <p class="note" style="margin-bottom:14px">The LiDAR scanner is built into this app, but it didn't start. Close the app completely (swipe it away) and open it again, then tap <b>Scan Room (LiDAR)</b>.</p>
+      <p class="note">If it still won't open, update RoofTrace Pro in TestFlight. You can measure rooms with <b>Sketch Room</b> in the meantime.</p>
+      <div class="btns"><button type="button" class="btn gray" data-close>Close</button></div>`, async () => {});
+  }
   if (!installConfig) installConfig = await api('/config').catch(() => ({}));
   if (appInstalled()) return openAppModal(property);
   installGuide(property, 0);

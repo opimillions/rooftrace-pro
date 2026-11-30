@@ -26,6 +26,15 @@
   .header .spacer { flex:1; }
   .hbtn { background:#334155; color:white; border:none; border-radius:8px; padding:8px 12px; font-weight:700; font-size:.85em; cursor:pointer; text-decoration:none; white-space:nowrap; }
 
+  html, body { overflow-x:hidden; }
+  .logo { min-width:0; }
+  @media (max-width:560px) {
+    .header { gap:8px; padding-left:12px; padding-right:12px; }
+    .logo small, .hbtn .lbl { display:none; }
+    .hbtn { padding:8px 10px; font-size:1em; }
+    main { padding:14px 12px; }
+    .btn { min-width:0; padding:12px 10px; font-size:.88em; }
+  }
   main { max-width:860px; margin:0 auto; padding:16px; }
   .crumb { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:.9em; margin-bottom:12px; }
   .crumb button { background:none; border:none; color:var(--blue2); cursor:pointer; font-weight:700; padding:4px 0; }
@@ -136,14 +145,14 @@
     .plan { border:1px solid #cbd5e1; }
   }
 </style>
-<script src="/native-app.js"></script>
+<script src="/native-app.js?v=2"></script>
 </head>
 <body>
 <header class="header">
   <div class="logo"><img src="/logo-icon.svg" style="height:26px" alt=""><div>Roof<span>Trace</span> Pro <small>Interior</small></div></div>
   <div class="spacer"></div>
-  <a class="hbtn" href="/tool">&#127968; Roof Tool</a>
-  <a class="hbtn" href="/account">&#128100; Account</a>
+  <a class="hbtn" href="/tool" title="Roof Tool">&#127968;<span class="lbl"> Roof Tool</span></a>
+  <a class="hbtn" href="/account" title="Account">&#128100;<span class="lbl"> Account</span></a>
 </header>
 <main id="app"></main>
 
@@ -516,7 +525,7 @@ async function render() {
 }
 window.addEventListener('hashchange', () => { document.querySelectorAll('.modal-bg').forEach(m => m.remove()); render(); });
 </script>
-<script src="/interior-sketch.js?v=3"></script>
+<script src="/interior-sketch.js?v=4"></script>
 <script>render();</script>
 </body>
 </html>

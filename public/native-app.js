@@ -7,8 +7,20 @@
     inApp: inApp,
     plugin: function () {
       var Cap = window.Capacitor;
-      if (!Cap || !Cap.isNativePlatform || !Cap.isNativePlatform()) return null;
-      return (Cap.Plugins && Cap.Plugins.RoomScan) || (Cap.registerPlugin && Cap.registerPlugin('RoomScan')) || null;
+      if (!Cap) return null;
+      // The live site doesn't bundle @capacitor/core, so isNativePlatform/registerPlugin
+      // may be missing even inside the app. Fall back to the raw native bridge.
+      var native = (Cap.isNativePlatform && Cap.isNativePlatform()) || typeof Cap.nativePromise === 'function' ||
+        !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.bridge);
+      if (!native) return null;
+      if (Cap.Plugins && Cap.Plugins.RoomScan) return Cap.Plugins.RoomScan;
+      if (typeof Cap.nativePromise === 'function') {
+        return {
+          isSupported: function () { return Cap.nativePromise('RoomScan', 'isSupported', {}); },
+          scan: function () { return Cap.nativePromise('RoomScan', 'scan', {}); },
+        };
+      }
+      return (Cap.registerPlugin && Cap.registerPlugin('RoomScan')) || null;
     },
     /** { supported: bool } — LiDAR + RoomPlan available on this iPhone */
     isSupported: async function () {
