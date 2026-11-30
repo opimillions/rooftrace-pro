@@ -3,6 +3,7 @@ import UIKit
 import SwiftUI
 import Capacitor
 import RoomPlan
+import CoreMotion
 
 /// JS: Capacitor.Plugins.RoomScan
 ///   isSupported() → { supported }
@@ -15,7 +16,55 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "isSupported", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "scan", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "startMotion", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "motionSample", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "stopMotion", returnType: CAPPluginReturnPromise),
     ]
+
+    // MARK: Touch the walls — direction the back of the phone faces, from CoreMotion.
+    // Uses the full attitude (no Euler angles), so it stays accurate with the phone
+    // standing straight up against a wall, where the web page's sensor angles break down.
+    private let motion = CMMotionManager()
+
+    @objc func startMotion(_ call: CAPPluginCall) {
+        guard motion.isDeviceMotionAvailable else { call.reject("Motion sensors not available"); return }
+        if !motion.isDeviceMotionActive {
+            motion.deviceMotionUpdateInterval = 1.0 / 30.0
+            let frames = CMMotionManager.availableAttitudeReferenceFrames()
+            let frame: CMAttitudeReferenceFrame = frames.contains(.xArbitraryCorrectedZVertical) ? .xArbitraryCorrectedZVertical : .xArbitraryZVertical
+            motion.startDeviceMotionUpdates(using: frame)
+        }
+        call.resolve(["started": true])
+    }
+
+    @objc func motionSample(_ call: CAPPluginCall) {
+        guard let m = motion.deviceMotion else { call.resolve(["ready": false]); return }
+        let r = m.attitude.rotationMatrix
+        let g = m.gravity
+        // Device +Z (out of the screen) in the reference frame. CoreMotion's matrix convention
+        // is checked against gravity so the right row/column is used.
+        let rowZ = (r.m31, r.m32, r.m33), colZ = (r.m13, r.m23, r.m33)
+        // gravity (device frame) z-component equals -(Z axis · up); pick the reading that matches the other components
+        let rowG = (-r.m13, -r.m23, -r.m33), colG = (-r.m31, -r.m32, -r.m33)
+        let errRow = abs(rowG.0 - g.x) + abs(rowG.1 - g.y) + abs(rowG.2 - g.z)
+        let errCol = abs(colG.0 - g.x) + abs(colG.1 - g.y) + abs(colG.2 - g.z)
+        let z = errRow <= errCol ? rowZ : colZ
+        let bx = -z.0, by = -z.1, bz = -z.2        // back of the phone
+        var heading = atan2(bx, by) * 180 / .pi
+        if heading < 0 { heading += 360 }
+        call.resolve([
+            "ready": true,
+            "heading": heading,
+            "horiz": (bx * bx + by * by).squareRoot(),
+            "vert": bz,
+            "t": m.timestamp * 1000,
+        ])
+    }
+
+    @objc func stopMotion(_ call: CAPPluginCall) {
+        if motion.isDeviceMotionActive { motion.stopDeviceMotionUpdates() }
+        call.resolve()
+    }
 
     @objc func isSupported(_ call: CAPPluginCall) {
         call.resolve(["supported": RoomCaptureSession.isSupported])

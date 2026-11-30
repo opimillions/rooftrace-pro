@@ -18,6 +18,9 @@
         return {
           isSupported: function () { return Cap.nativePromise('RoomScan', 'isSupported', {}); },
           scan: function () { return Cap.nativePromise('RoomScan', 'scan', {}); },
+          startMotion: function () { return Cap.nativePromise('RoomScan', 'startMotion', {}); },
+          motionSample: function () { return Cap.nativePromise('RoomScan', 'motionSample', {}); },
+          stopMotion: function () { return Cap.nativePromise('RoomScan', 'stopMotion', {}); },
         };
       }
       return (Cap.registerPlugin && Cap.registerPlugin('RoomScan')) || null;

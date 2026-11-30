@@ -70,6 +70,8 @@
 	<string>RoofTrace Pro uses the camera and LiDAR scanner to measure rooms when you scan them.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>RoofTrace Pro uses your photos when you choose to attach an image.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>RoofTrace Pro uses motion sensors to measure the angle of each wall when you sketch a room.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>RoofTrace Pro uses your location to find the property you are standing at.</string>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
