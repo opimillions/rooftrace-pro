@@ -13,7 +13,19 @@ function scanLink(property) {
   return `rooftracescan://scan?property=${encodeURIComponent(property._id)}&address=${encodeURIComponent(property.address)}&server=${encodeURIComponent(location.origin)}`;
 }
 
+function nativeDiag() {
+  const C = window.Capacitor || {};
+  const hdr = (C.PluginHeaders || []).map(h => h.name).join(', ') || 'none';
+  return `Bridge: ${window.Capacitor ? 'yes' : 'no'} · native: ${(() => { try { return C.isNativePlatform ? C.isNativePlatform() : '?'; } catch { return 'err'; } })()} · plugins: ${esc(hdr)}`;
+}
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
+
 async function scanModal(property) {
+  try { return await scanModalInner(property); }
+  catch (e) { toast('Scan error: ' + (e && e.message || e)); }
+}
+
+async function scanModalInner(property) {
   // Inside the RoofTrace Pro iPhone app: scan right here with the built-in LiDAR scanner.
   if (window.rtNative && window.rtNative.plugin()) return nativeScan(property);
   // In the iPhone app but the scanner bridge didn't load: never send them to the old separate app.
@@ -21,6 +33,7 @@ async function scanModal(property) {
     return openModal(`<h2>&#128241; Scanner didn't load</h2>
       <p class="note" style="margin-bottom:14px">The LiDAR scanner is built into this app, but it didn't start. Close the app completely (swipe it away) and open it again, then tap <b>Scan Room (LiDAR)</b>.</p>
       <p class="note">If it still won't open, update RoofTrace Pro in TestFlight. You can measure rooms with <b>Sketch Room</b> in the meantime.</p>
+      <p class="note" style="font-size:.78em;word-break:break-word;margin-top:8px">${nativeDiag()}</p>
       <div class="btns"><button type="button" class="btn gray" data-close>Close</button></div>`, async () => {});
   }
   if (!installConfig) installConfig = await api('/config').catch(() => ({}));
@@ -29,7 +42,15 @@ async function scanModal(property) {
 }
 
 async function nativeScan(property) {
-  if (!(await window.rtNative.isSupported())) {
+  let supported;
+  try { supported = !!(await withTimeout(window.rtNative.plugin().isSupported(), 4000)).supported; }
+  catch (e) {
+    return openModal(`<h2>&#128241; Scanner didn't respond</h2>
+      <p class="note" style="margin-bottom:10px">The app's LiDAR scanner didn't answer (${esc(e && e.message || String(e))}). Send a screenshot of this box to support.</p>
+      <p class="note" style="font-size:.78em;word-break:break-word;margin-bottom:12px">${nativeDiag()}</p>
+      <div class="btns"><button type="button" class="btn gray" data-close>Close</button></div>`, async () => {});
+  }
+  if (!supported) {
     return openModal(`<h2>&#128241; LiDAR not available</h2>
       <p class="note" style="margin-bottom:14px">Room scanning needs an iPhone with a LiDAR scanner (iPhone 12 Pro or newer Pro models) running iOS 17 or later.</p>
       <p class="note">You can still measure every room with <b>Sketch Room</b> or <b>Add Room by Measurement</b>.</p>

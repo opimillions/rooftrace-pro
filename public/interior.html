@@ -16,6 +16,7 @@
   html, body { background:var(--bg); color:var(--text); font-family:Arial, sans-serif; min-height:100%; }
   body { padding-bottom:env(safe-area-inset-bottom); }
   button, input, select { font:inherit; }
+  button, a, .row, .seg { touch-action:manipulation; }
   a { color:var(--blue2); }
 
   .header { position:sticky; top:0; z-index:10; background:var(--panel2); border-bottom:2px solid var(--blue);
@@ -529,7 +530,7 @@ async function render() {
 }
 window.addEventListener('hashchange', () => { document.querySelectorAll('.modal-bg').forEach(m => m.remove()); render(); });
 </script>
-<script src="/interior-sketch.js?v=5"></script>
+<script src="/interior-sketch.js?v=6"></script>
 <script>render();</script>
 </body>
 </html>
