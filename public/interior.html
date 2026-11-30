@@ -71,6 +71,10 @@
   .field { display:block; margin-bottom:12px; }
   .field span { display:block; color:var(--muted); font-size:.75em; font-weight:700; letter-spacing:1px; text-transform:uppercase; margin-bottom:6px; }
   .field input, .field select { width:100%; background:var(--bg); border:1px solid var(--line); color:white; padding:11px 12px; border-radius:8px; font-size:16px; }
+  .addr-row { display:flex; gap:8px; }
+  .addr-row input { flex:1; min-width:0; }
+  .loc-btn { flex:none; width:46px; background:#334155; border:1px solid var(--line); border-radius:8px; color:white; font-size:1.15em; cursor:pointer; }
+  .loc-btn:disabled { opacity:.5; }
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
   .grid3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; }
 
@@ -132,12 +136,14 @@
     .plan { border:1px solid #cbd5e1; }
   }
 </style>
+<script src="/native-app.js"></script>
 </head>
 <body>
 <header class="header">
   <div class="logo"><img src="/logo-icon.svg" style="height:26px" alt=""><div>Roof<span>Trace</span> Pro <small>Interior</small></div></div>
   <div class="spacer"></div>
   <a class="hbtn" href="/tool">&#127968; Roof Tool</a>
+  <a class="hbtn" href="/account">&#128100; Account</a>
 </header>
 <main id="app"></main>
 
@@ -287,6 +293,33 @@ function openModal(html, onSubmit) {
   return bg;
 }
 
+// 📍 Fill the address field from the device's GPS (reverse geocoded via OpenStreetMap).
+const US_STATES = {Alabama:'AL',Alaska:'AK',Arizona:'AZ',Arkansas:'AR',California:'CA',Colorado:'CO',Connecticut:'CT',Delaware:'DE',Florida:'FL',Georgia:'GA',Hawaii:'HI',Idaho:'ID',Illinois:'IL',Indiana:'IN',Iowa:'IA',Kansas:'KS',Kentucky:'KY',Louisiana:'LA',Maine:'ME',Maryland:'MD',Massachusetts:'MA',Michigan:'MI',Minnesota:'MN',Mississippi:'MS',Missouri:'MO',Montana:'MT',Nebraska:'NE',Nevada:'NV','New Hampshire':'NH','New Jersey':'NJ','New Mexico':'NM','New York':'NY','North Carolina':'NC','North Dakota':'ND',Ohio:'OH',Oklahoma:'OK',Oregon:'OR',Pennsylvania:'PA','Rhode Island':'RI','South Carolina':'SC','South Dakota':'SD',Tennessee:'TN',Texas:'TX',Utah:'UT',Vermont:'VT',Virginia:'VA',Washington:'WA','West Virginia':'WV',Wisconsin:'WI',Wyoming:'WY','District of Columbia':'DC'};
+async function fillCurrentLocation(btn) {
+  const form = btn.closest('form'), input = form.querySelector('input[name=address]');
+  const fail = msg => { let box = form.querySelector('.err'); if (!box) { box = document.createElement('div'); box.className = 'err'; form.prepend(box); } box.textContent = msg; };
+  if (!navigator.geolocation) return fail('Location is not available on this device.');
+  btn.disabled = true; const label = btn.innerHTML; btn.innerHTML = '&#8230;';
+  try {
+    const pos = await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy:true, timeout:15000, maximumAge:0 }));
+    const { latitude:lat, longitude:lon } = pos.coords;
+    let addr = '';
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=18&lat=${lat}&lon=${lon}`, { headers:{ 'Accept-Language':'en-US' } });
+      const a = (await r.json()).address || {};
+      const street = [a.house_number, a.road].filter(Boolean).join(' ');
+      const city = a.city || a.town || a.village || a.hamlet || a.suburb || a.county || '';
+      const st = (a['ISO3166-2-lvl4'] || '').replace(/^US-/, '') || US_STATES[a.state] || a.state || '';
+      addr = [street, [city, [st, a.postcode].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(', ');
+    } catch (e) { console.warn('Reverse geocode failed', e); }
+    input.value = addr || `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+    form.querySelector('.err')?.remove();
+    if (!addr) fail('Couldn\'t look up the street address — GPS coordinates were filled in instead. Edit if needed.');
+  } catch (e) {
+    fail(e && e.code === 1 ? 'Location permission is off. Turn it on for this app/site in Settings, then try again.' : 'Couldn\'t get your location. Try again or type the address.');
+  } finally { btn.disabled = false; btn.innerHTML = label; }
+}
+
 function floorSelect(floors, current) {
   return `<label class="field"><span>Floor</span>
     <select name="floor" data-prev="${esc(current || floors[0] || '')}" onchange="floorPicked(this)">
@@ -303,7 +336,9 @@ function floorPicked(sel) {
 
 function newPropertyModal(prefill = '') {
   openModal(`<h2>New Property</h2>
-    <label class="field"><span>Property Address</span><input name="address" required value="${esc(prefill)}" placeholder="123 Main St, Southlake TX" autocomplete="street-address"></label>
+    <label class="field"><span>Property Address</span>
+      <div class="addr-row"><input name="address" required value="${esc(prefill)}" placeholder="123 Main St, Southlake TX" autocomplete="street-address">
+      <button type="button" class="loc-btn" onclick="fillCurrentLocation(this)" title="Use my current location" aria-label="Use my current location">&#128205;</button></div></label>
     <div class="grid2">
       <label class="field"><span>Claim #</span><input name="claimNumber"></label>
       <label class="field"><span>Insured</span><input name="insuredName"></label>
@@ -481,7 +516,7 @@ async function render() {
 }
 window.addEventListener('hashchange', () => { document.querySelectorAll('.modal-bg').forEach(m => m.remove()); render(); });
 </script>
-<script src="/interior-sketch.js?v=2"></script>
+<script src="/interior-sketch.js?v=3"></script>
 <script>render();</script>
 </body>
 </html>
