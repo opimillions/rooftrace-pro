@@ -122,6 +122,7 @@
   .len-row:has(.len-label) { grid-template-columns:30px 1fr 1fr auto; }
   .len-row.calc input { border-color:#7c3aed; }
   .len-row.calc input::placeholder { color:#c4b5fd; opacity:1; }
+  .len-row.need input { border-color:var(--amber); }
   .len-row[data-row]:not([data-row="0"]) .field span { display:none; }
   .len-row[data-row]:not([data-row="0"]) .len-label { padding-bottom:24px; }
   .len-label { font-weight:800; color:var(--muted); text-align:center; padding-bottom:24px; }
@@ -530,7 +531,7 @@ async function render() {
 }
 window.addEventListener('hashchange', () => { document.querySelectorAll('.modal-bg').forEach(m => m.remove()); render(); });
 </script>
-<script src="/interior-sketch.js?v=8"></script>
+<script src="/interior-sketch.js?v=9"></script>
 <script>render();</script>
 </body>
 </html>
