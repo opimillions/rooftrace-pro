@@ -359,7 +359,7 @@ function touchSection() {
   const n = sk.walls.length;
   if (sk.phase === 'measure') return measureSection();
   const preview = n ? `<div class="plan">${sketchSVG(sk.walls.map(() => 10), { guess: true })}</div>` : '';
-  const listenBtn = (idleTxt) => `<button type="button" class="btn ${sk.listening ? 'blue-pulse' : 'amber'}" style="width:100%" onclick="startWalk()">${sk.listening ? '&#9679; Listening&hellip;' : idleTxt}</button>`;
+  const listenBtn = (idleTxt) => `<button type="button" class="btn ${sk.listening ? 'blue-pulse' : 'amber'}" style="width:100%" onclick="startWalk()">${sk.listening ? '&#9679; Measuring&hellip;' : idleTxt}</button>`;
 
   if (sk.phase === 'check') return `${preview}
     <div class="card card-pad">
