@@ -354,9 +354,10 @@ function touchSection() {
       <div class="wall-head">${n ? `${n} wall${n > 1 ? 's' : ''} captured` : 'Walk the room'}</div>
       ${n ? '' : `<ol class="steps">
         <li>Stand at any wall. Tap <b>Start</b>.</li>
-        <li>Press the <b>back of the phone flat on the wall</b>, screen facing you. Hold still until it <b>beeps</b>.</li>
+        <li>Press the <b>back of the phone flat on the wall</b>, standing straight up, screen facing you. Hold still about 2 seconds until it <b>beeps</b>.</li>
+        <li>Walking between walls, keep the phone <b>tilted back or flat</b> so it doesn't count a wall by mistake.</li>
         <li>Move to the next wall on your right and do the same. Count every wall, even short ones at closets and bump-outs.</li>
-        <li>When you're back where you started, tap <b>Back at wall 1</b>.</li></ol>`}
+        <li>Press wall 1 again at the end &mdash; it finishes by itself.</li></ol>`}
       ${listenBtn(n ? '&#9654; Keep going' : '&#9654; Start')}
       <p class="note" id="skCapNote" style="margin-top:8px">${sk.listening ? `Press the phone on wall ${n + 1}.` : '&nbsp;'}</p>
       <div class="btns" style="margin-bottom:0">
@@ -458,6 +459,21 @@ function listenForWall() {
     needMoveFrom: last ? norm360(last.raw - 90) : null,
     onDone: outward => {
       const raw = norm360(outward + 90); // walking clockwise, the wall runs 90° right of the way it faces
+      // Back on wall 1? (≥3 walls, facing wall 1's way, and the turns add up to a full circle.)
+      if (sk.walls.length >= 3 && angDiff(raw, sk.walls[0].raw) < 25) {
+        let cum = 0;
+        for (let i = 1; i < sk.walls.length; i++) cum += signed(sk.walls[i].raw - sk.walls[i - 1].raw);
+        cum += signed(raw - sk.walls[sk.walls.length - 1].raw);
+        if (Math.abs(Math.abs(cum) - 360) < 45) {
+          beep(); navigator.vibrate?.(150);
+          sk.drift = signed(raw - sk.walls[0].raw);
+          toast(`Back at wall 1 — ${sk.walls.length} walls`);
+          Object.assign(sk, { phase: 'measure', listening: false });
+          applyHeadings();
+          drawSketch();
+          return;
+        }
+      }
       sk.walls.push({ raw, heading: raw, len: null });
       applyHeadings();
       beep(); navigator.vibrate?.(150);
@@ -520,8 +536,9 @@ function applyHeadings() {
     let h = fixed[i];
     if (i) {
       const rel = norm360(h - fixed[0]);
-      const snap = Math.round(rel / 45) * 45;
-      if (angDiff(rel, snap) <= 6) h = norm360(fixed[0] + snap);
+      const snap90 = Math.round(rel / 90) * 90, snap45 = Math.round(rel / 45) * 45;
+      if (angDiff(rel, snap90) <= 20) h = norm360(fixed[0] + snap90);
+      else if (angDiff(rel, snap45) <= 6) h = norm360(fixed[0] + snap45);
     }
     w.heading = h;
   });
@@ -577,7 +594,7 @@ function backHeading(e) {
   const zx = cG * sA * sB + cA * sG, zy = sA * sG - cA * cG * sB, zz = cB * cG;
   const bx = -zx, by = -zy, bz = -zz;           // back of the phone
   const horiz = Math.hypot(bx, by);
-  return { heading: norm360(Math.atan2(bx, by) * 180 / Math.PI), upright: horiz > 0.9 && Math.abs(bz) < 0.45 };
+  return { heading: norm360(Math.atan2(bx, by) * 180 / Math.PI), upright: horiz > 0.97 && Math.abs(bz) < 0.2 };
 }
 
 function circularMean(list) {
@@ -597,11 +614,11 @@ function startCapture({ onDone, needMoveFrom = null }) {
     const now = performance.now();
     if (!r.upright) { samples.length = 0; return; }
     samples.push({ t: now, h: r.heading });
-    while (samples.length && now - samples[0].t > 900) samples.shift();
+    while (samples.length && now - samples[0].t > 1400) samples.shift();
     const mean = circularMean(samples.map(s => s.h));
     const spread = Math.max(...samples.map(s => angDiff(s.h, mean)));
-    if (needMoveFrom != null && angDiff(mean, needMoveFrom) < 20) return; // still on the last wall
-    if (samples.length > 8 && now - samples[0].t > 750 && spread < 1.5) {
+    if (needMoveFrom != null && angDiff(mean, needMoveFrom) < 35) return; // still on the last wall
+    if (samples.length > 15 && now - samples[0].t > 1300 && spread < 1.2) {
       stopCapture();
       onDone(mean);
     } else if (spread >= 1.5) {
