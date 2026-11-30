@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>RoofTrace Pro</title>
   <link rel="stylesheet" href="/lib/leaflet.min.css" />
   <link rel="stylesheet" href="/lib/leaflet.draw.css" />
@@ -105,6 +105,13 @@
     @media print { .sidebar,.header,.bottom-bar { display:none; } #map { height:100vh; } }
 
     /* ── Mobile Responsive ── */
+    /* iPhone app draws edge-to-edge: keep the top bar and map below the status bar */
+    html.native-app .header { padding-top: calc(10px + env(safe-area-inset-top, 0px)); }
+    @media (max-width: 700px) {
+      html.native-app .header { padding-top: calc(6px + env(safe-area-inset-top, 0px)); }
+      html.native-app #map { top: calc(50px + env(safe-area-inset-top, 0px)); }
+      html.native-app .fence-toast { top: calc(110px + env(safe-area-inset-top, 0px)); }
+    }
     @media (max-width: 700px) {
       .app {
         display: block;

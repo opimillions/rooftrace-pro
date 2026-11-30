@@ -27,6 +27,12 @@
   root.classList.add('native-app');
   var css = document.createElement('style');
   css.textContent = 'html.native-app a[href^="/upgrade"],html.native-app a[href^="upgrade"],html.native-app a[href*="#pricing"],html.native-app [data-hide-in-app]{display:none!important}';
+  // Pages without their own top bar (sign-in, account, plans): keep content clear of the clock.
+  var vp = document.querySelector('meta[name="viewport"]');
+  if (vp && !/viewport-fit/.test(vp.content)) vp.content += ', viewport-fit=cover';
+  css.textContent += 'html.native-app body:not(:has(.header)){padding-top:env(safe-area-inset-top,0px)}';
+  // App only: Google's tile address isn't licensed for use here; Esri and USGS imagery stay.
+  css.textContent += 'html.native-app #imagerySwitcher [data-imagery="google"]{display:none!important}';
   (document.head || root).appendChild(css);
 
   // The app is free: strip any price or upgrade wording that pages or server
