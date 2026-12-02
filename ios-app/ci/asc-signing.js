@@ -134,6 +134,13 @@ async function status() {
   const b = await api('GET', `/builds?filter[app]=${app.id}&sort=-uploadedDate&limit=5&fields[builds]=version,uploadedDate,processingState,expired`);
   for (const x of b.data || []) console.log(`BUILD ${x.attributes.version} uploaded ${x.attributes.uploadedDate} state=${x.attributes.processingState}`);
   if (!(b.data || []).length) console.log('No builds visible yet (still being received by Apple)');
+  // Which build each App Store version uses (shows what customers actually download).
+  const v = await api('GET', `/apps/${app.id}/appStoreVersions?limit=5&include=build&fields[appStoreVersions]=versionString,appStoreState,build&fields[builds]=version`);
+  const builds = Object.fromEntries((v.included || []).map(x => [x.id, x.attributes.version]));
+  for (const x of v.data || []) {
+    const bid = x.relationships && x.relationships.build && x.relationships.build.data && x.relationships.build.data.id;
+    console.log(`APP STORE VERSION ${x.attributes.versionString} state=${x.attributes.appStoreState} build=${bid ? builds[bid] : 'none'}`);
+  }
 }
 
 const [cmd, dir] = process.argv.slice(2);
