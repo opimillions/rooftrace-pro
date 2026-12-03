@@ -205,6 +205,11 @@ function sumMetrics(rooms) {
 }
 
 /* ───────────────── 2D plan (SVG) ───────────────── */
+// Flip a label 180° when its box is rotated past sideways, so text never reads upside down.
+function uprightFix(deg) {
+  const a = ((Number(deg) || 0) % 360 + 360) % 360;
+  return a > 90 && a <= 270 ? ' transform="rotate(180)"' : '';
+}
 function planSVG(room, opts = {}) {
   const poly = room.polygon || [];
   if (poly.length < 3) return '';
@@ -263,7 +268,7 @@ function planSVG(room, opts = {}) {
     if (!w || !d) return;
     objects += `<g transform="translate(${c[0]},${c[1]}) rotate(${o.rotationDeg || 0})">
       <rect x="${-w / 2}" y="${-d / 2}" width="${w}" height="${d}" fill="rgba(100,116,139,.18)" stroke="#94a3b8" stroke-dasharray="3 2"/>
-      ${w > 40 ? `<text y="4" text-anchor="middle" font-size="10" fill="#475569" font-family="Arial">${esc(o.category)}</text>` : ''}</g>`;
+      ${w > 40 ? `<text y="4" text-anchor="middle" font-size="10" fill="#475569" font-family="Arial"${uprightFix(o.rotationDeg)}>${esc(o.category)}</text>` : ''}</g>`;
   });
 
   const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
@@ -452,6 +457,7 @@ async function viewProperty(id, report = false) {
     }).join('') : `<div class="card"><div class="empty"><div class="big">&#128208;</div>No rooms yet. Scan a room with your iPhone's LiDAR or sketch it wall by wall.</div></div>`}
     <div class="btns">
       <button class="btn amber" ${p.rooms.length ? '' : 'disabled'} onclick="go('#/p/${p._id}/report')">&#128196; Room Report</button>
+      <button class="btn" ${p.rooms.length ? '' : 'disabled'} onclick="xactFloorPicker(current)">&#128208; Xactimate Underlay</button>
       <button class="btn gray" onclick="editPropertyModal(current)">&#9998; Edit</button>
       <button class="btn red small" onclick="deleteProperty('${p._id}')">Delete</button>
     </div>`;
@@ -478,12 +484,14 @@ async function viewRoom(pid, rid) {
   const r = p.rooms.find(x => x._id === rid);
   if (!r) return go('#/p/' + pid);
   const floors = [...p.floors]; if (!floors.includes(r.floor)) floors.push(r.floor);
+  current = p;
   const objs = (r.objects || []);
   $app.innerHTML = `
     <div class="crumb"><button onclick="go('#/p/${pid}')">&#8249; ${esc(p.address)}</button></div>
     <h1>${esc(r.name)}<span class="tag ${r.source}">${String(r.source).toUpperCase()}</span></h1>
     <p class="sub">${esc(r.floor)} · ${r.metrics.walls.length} walls · ${n1(r.metrics.floorSF)} ft²</p>
     <div class="plan" style="margin-top:14px">${planSVG(r)}</div>
+    <div class="btns"><button class="btn" onclick="xactRoom(current, '${r._id}')">&#128208; Xactimate Underlay</button></div>
     <div class="card">${quantityTable(r.metrics)}</div>
     ${objs.length ? `<div class="card"><div class="floor-head"><span>Detected items</span><b>${objs.length}</b></div>
       ${objs.map(o => `<div class="row" style="cursor:default"><div class="grow"><div class="t" style="text-transform:capitalize">${esc(o.category)}</div>
@@ -532,6 +540,7 @@ async function render() {
 window.addEventListener('hashchange', () => { document.querySelectorAll('.modal-bg').forEach(m => m.remove()); render(); });
 </script>
 <script src="/interior-sketch.js?v=10"></script>
+<script src="/interior-xact.js?v=1"></script>
 <script>render();</script>
 </body>
 </html>
