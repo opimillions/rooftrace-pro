@@ -423,4 +423,23 @@ async function seedClientUsers() {
 
 seedClientUsers().catch(console.error);
 
+// Apple App Review demo account (REVIEW_EMAIL / REVIEW_PASSWORD on the server).
+// Created if missing; on every start its password is re-synced and it is kept on
+// the unlimited Pro tier so reviewers can reach every feature.
+async function seedReviewUser() {
+  const email = (process.env.REVIEW_EMAIL || '').trim().toLowerCase();
+  const password = process.env.REVIEW_PASSWORD || '';
+  if (!email || !password) return;
+  const existing = await userOps.findByEmail(email);
+  if (!existing) {
+    await userOps.create({ name: 'App Review', email, password, company: 'Apple App Review', role: 'subscriber', tier: 'pro', lookupLimit: -1 });
+    console.log(`App Review account created: ${email}`);
+  } else {
+    await users.update({ _id: existing._id }, { $set: { passwordHash: bcrypt.hashSync(password, 12), tier: 'pro', lookupLimit: -1 } });
+    console.log(`App Review account synced: ${email}`);
+  }
+}
+
+seedReviewUser().catch(console.error);
+
 module.exports = { userOps, lookupOps, alertOps, propertyOps, roomOps, pricingOps };
