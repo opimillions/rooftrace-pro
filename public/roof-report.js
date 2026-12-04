@@ -236,8 +236,14 @@ async function generateRoofReport() {
     y = Math.max(left, right) + 14;
     doc.setFontSize(7.5); doc.setTextColor(...GREY);
     doc.text('Hip, valley and rake lengths are true (sloped) lengths where auto-measured. Measurements from aerial imagery; verify on site.', M, y);
+    const asm = window.assumedRoof;
+    if (asm && facets.some(f => f.assumed)) {
+      y += 14; doc.setTextColor(180, 83, 9); doc.setFont(undefined, 'bold'); doc.setFontSize(8.5);
+      doc.text(doc.splitTextToSize(`Includes ${fmt(asm.sqft, 0)} sq ft of ASSUMED roof (hidden by trees) at ${asm.pitch} and ${fmt(asm.eaveFt, 0)} ft of assumed eave, drawn from the building outline. Verify on site.`, PW - M * 2), M, y);
+      doc.setFont(undefined, 'normal'); doc.setTextColor(0);
+    }
     const cov = window.autoCoverage;
-    if (cov && cov.ratio < 0.9) {
+    if (cov && cov.ratio < 0.9 && !(asm && facets.some(f => f.assumed))) {
       y += 14; doc.setTextColor(185, 28, 28); doc.setFont(undefined, 'bold'); doc.setFontSize(8.5);
       doc.text(doc.splitTextToSize(`Coverage warning: the auto-measurement covered ${Math.round(cov.ratio * 100)}% of the building footprint (${fmt(cov.planSF, 0)} of ${fmt(cov.footSF, 0)} sq ft). Part of the roof may be hidden by trees and missing from these totals unless traced by hand.`, PW - M * 2), M, y);
       doc.setFont(undefined, 'normal');
@@ -265,7 +271,7 @@ async function generateRoofReport() {
     y = header('Area Diagram');
     bottom = image('area', M, y, PW - M * 2, 400) + 16;
     table(['Facet', 'Pitch', 'Plan sq ft', 'Roof sq ft', 'Squares'],
-      facets.map(f => [f.label, f.pitch, fmt(f.flatSqFt, 0), fmt(f.slopedSqFt, 0), fmt(f.slopedSqFt / 100, 2)]),
+      facets.map(f => [f.label + (f.assumed ? ' (assumed)' : ''), f.pitch, fmt(f.flatSqFt, 0), fmt(f.slopedSqFt, 0), fmt(f.slopedSqFt / 100, 2)]),
       M, bottom, [180, 80, 100, 100, PW - M * 2 - 460], { contTitle: 'Area Diagram (continued)' });
 
     // 5 · Line measurements

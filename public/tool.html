@@ -324,6 +324,7 @@
     <div class="sidebar-section">
       <div class="action-btns">
         <button class="rr-btn" onclick="generateRoofReport()" style="background:linear-gradient(135deg,#f59e0b,#ea580c);color:#111;padding:10px;border-radius:7px;border:none;font-size:0.88em;font-weight:800;cursor:pointer">&#128209; Roof Measurement Report (PDF)</button>
+        <button onclick="fillHiddenRoof()" style="background:#78350f;color:#fde68a;padding:9px;border-radius:7px;border:none;font-size:0.82em;font-weight:700;cursor:pointer">&#127795; Fill hidden roof (trees) — assumed</button>
         <button onclick="openRoofXactimate()" style="background:linear-gradient(135deg,#1d4ed8,#7c3aed);color:white;padding:10px;border-radius:7px;border:none;font-size:0.85em;font-weight:800;cursor:pointer">&#128208; Send to Xactimate (underlay + measurements)</button>
         <button onclick="autoCompleteFacets()" style="background:#064e3b;color:#6ee7b7;padding:9px;border-radius:7px;border:none;font-size:0.82em;font-weight:700;cursor:pointer">&#10024; Auto-Complete Facets</button>
         <button onclick="calcPerimeter()" style="background:#1e3a5f;color:#93c5fd;padding:9px;border-radius:7px;border:none;font-size:0.82em;font-weight:700;cursor:pointer">&#9711; Calculate Perimeter</button>
@@ -773,7 +774,9 @@ function applyAutoResult(d) {
       mult: f.flatSqFt ? f.slopedSqFt / f.flatSqFt : pitchMultipliers[pitch],
       perimFt: 0
     };
-    shape.bindTooltip(`<b>${facet.label}</b><br>${fmt(facet.slopedSqFt,0)} sq ft · ${pitch}`, { permanent:true, direction:'center', className:'facet-label' });
+    // Small facets: just the letter, so labels don't pile up
+    const short = facet.label.replace(/^Facet\s*/i, '');
+    shape.bindTooltip(facet.slopedSqFt >= 150 ? `<b>${short}</b> · ${pitch}<br>${fmt(facet.slopedSqFt,0)} sf` : `<b>${short}</b>`, { permanent:true, direction:'center', className:'facet-label' });
     facets.push(facet);
   });
 
@@ -807,7 +810,8 @@ function _ringSqFt(pts) {          // pts: [{lat, lon}]
 }
 async function checkAutoCoverage(lat, lng) {
   coverageLayer.clearLayers();
-  window.autoCoverage = null;
+  window.autoCoverage = null; window.assumedRoof = null;
+  document.getElementById('fillOffer')?.remove();
   const planSF = facets.reduce((s, f) => s + (f.flatSqFt || 0), 0);
   if (!planSF) return;
   try {
@@ -828,12 +832,13 @@ async function checkAutoCoverage(lat, lng) {
     if (!b) return;
     const footSF = _ringSqFt(b.geometry);
     const ratio = planSF / footSF;
-    window.autoCoverage = { planSF, footSF, ratio };
+    window.autoCoverage = { planSF, footSF, ratio, footprint: b.geometry };
     if (ratio < 0.9) {
       L.polygon(b.geometry.map(p => [p.lat, p.lon]), { color: '#ef4444', weight: 3, dashArray: '8,6', fill: false, interactive: false }).addTo(coverageLayer);
       const pct = Math.round(ratio * 100);
       autoToast(`⚠️ Google measured only ${pct}% of this building (${fmt(planSF, 0)} of ${fmt(footSF, 0)} sq ft footprint). Trees or shade may be hiding part of the roof — the red dashed line is the full building. Trace the missing area with Facet.`, 15000);
-      document.getElementById('modeHint').textContent = `⚠️ Coverage ${pct}% — trace the area inside the red dashed outline that has no facets.`;
+      document.getElementById('modeHint').textContent = `⚠️ Coverage ${pct}% — tap 🌳 Fill hidden roof, or trace the area inside the red dashed outline.`;
+      if (typeof offerFillHiddenRoof === 'function') offerFillHiddenRoof(pct);
     }
   } catch (e) { console.warn('coverage check skipped', e); }
 }
@@ -885,7 +890,8 @@ function refreshStats() {
 
   // Update line tooltips
   [ridgeLayer,hipLayer,valleyLayer,dripLayer,rakeLayer].forEach(lg => {
-    lg.getLayers().forEach(l => l.bindTooltip(fmt(lineLengthFt(l),0)+' ft', {permanent:true,direction:'center',className:'facet-label'}));
+    // Short lines get a hover label only, so the map doesn't drown in "4 ft" tags
+    lg.getLayers().forEach(l => { const ft = lineLengthFt(l); l.unbindTooltip(); l.bindTooltip(fmt(ft,0)+' ft', {permanent: ft >= 8, direction:'center', className:'facet-label'}); });
   });
 }
 
@@ -2476,5 +2482,7 @@ window.addEventListener('load', () => {
 <script src="/fence.js?v=1"></script>
 <script src="/roof-xact.js?v=1"></script>
 <script src="/roof-report.js?v=1"></script>
+<script src="/lib/polygon-clipping.min.js"></script>
+<script src="/roof-fill.js?v=1"></script>
 </body>
 </html>
