@@ -314,6 +314,12 @@
       </div>
     </div>
 
+    <!-- Roof extras: things aerial data can't see; used by the report + Xactimate sheet -->
+    <div class="sidebar-section" id="roofExtrasSection">
+      <h3>&#129521; Roof Extras <span style="text-transform:none;letter-spacing:0;font-weight:400">— from your inspection</span></h3>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 8px"><label style="font-size:0.72em;color:#94a3b8">Skylights (ea)<input id="rxe-skylights" type="number" min="0" step="1" inputmode="numeric" placeholder="0" style="width:100%;box-sizing:border-box;background:#0f172a;border:1px solid #334155;color:white;padding:6px 8px;border-radius:6px;font-size:16px"></label><label style="font-size:0.72em;color:#94a3b8">Chimneys (ea)<input id="rxe-chimneys" type="number" min="0" step="1" inputmode="numeric" placeholder="0" style="width:100%;box-sizing:border-box;background:#0f172a;border:1px solid #334155;color:white;padding:6px 8px;border-radius:6px;font-size:16px"></label><label style="font-size:0.72em;color:#94a3b8">Pipe jacks (ea)<input id="rxe-pipejacks" type="number" min="0" step="1" inputmode="numeric" placeholder="0" style="width:100%;box-sizing:border-box;background:#0f172a;border:1px solid #334155;color:white;padding:6px 8px;border-radius:6px;font-size:16px"></label><label style="font-size:0.72em;color:#94a3b8">Roof vents (ea)<input id="rxe-vents" type="number" min="0" step="1" inputmode="numeric" placeholder="0" style="width:100%;box-sizing:border-box;background:#0f172a;border:1px solid #334155;color:white;padding:6px 8px;border-radius:6px;font-size:16px"></label><label style="font-size:0.72em;color:#94a3b8">Step flashing (ft)<input id="rxe-step" type="number" min="0" step="1" inputmode="numeric" placeholder="0" style="width:100%;box-sizing:border-box;background:#0f172a;border:1px solid #334155;color:white;padding:6px 8px;border-radius:6px;font-size:16px"></label><label style="font-size:0.72em;color:#94a3b8">Headwall flashing (ft)<input id="rxe-headwall" type="number" min="0" step="1" inputmode="numeric" placeholder="0" style="width:100%;box-sizing:border-box;background:#0f172a;border:1px solid #334155;color:white;padding:6px 8px;border-radius:6px;font-size:16px"></label><label style="font-size:0.72em;color:#94a3b8">Sidewall flashing (ft)<input id="rxe-sidewall" type="number" min="0" step="1" inputmode="numeric" placeholder="0" style="width:100%;box-sizing:border-box;background:#0f172a;border:1px solid #334155;color:white;padding:6px 8px;border-radius:6px;font-size:16px"></label><label style="font-size:0.72em;color:#94a3b8">Transition (ft)<input id="rxe-transition" type="number" min="0" step="1" inputmode="numeric" placeholder="0" style="width:100%;box-sizing:border-box;background:#0f172a;border:1px solid #334155;color:white;padding:6px 8px;border-radius:6px;font-size:16px"></label></div>
+    </div>
+
     <!-- Actions -->
     <div class="sidebar-section">
       <div class="action-btns">
@@ -734,6 +740,7 @@ async function runAutoMeasure(lat, lng, opts = {}) {
     if (!r.ok) throw Object.assign(new Error(d.error || 'Auto-measure failed'), { status: r.status });
     toast.remove(); toast = null;
     applyAutoResult(d);
+    checkAutoCoverage(lat, lng);   // warn when trees hide part of the roof
     return true;
   } catch (err) {
     if (toast) { toast.remove(); toast = null; }
@@ -788,6 +795,49 @@ function applyAutoResult(d) {
     : `✅ ${d.facets.length} facets measured (area & pitch). Outlines weren't available here — draw ridges, hips and eaves by hand.`, 9000);
   document.getElementById('modeHint').textContent = '⚡ Auto-measured. Review the lines, delete any wrong ones, and draw any that are missing.';
 }
+// ── Coverage check: compare Google's measured plan area to the building footprint ──
+const coverageLayer = L.layerGroup().addTo(map);
+window.autoCoverage = null;
+function _ringSqFt(pts) {          // pts: [{lat, lon}]
+  const lat0 = pts.reduce((s, p) => s + p.lat, 0) / pts.length;
+  const kx = 111320 * Math.cos(lat0 * Math.PI / 180) * 3.28084, ky = 111320 * 3.28084;
+  let a = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += (pts[j].lon * kx) * (pts[i].lat * ky) - (pts[i].lon * kx) * (pts[j].lat * ky);
+  return Math.abs(a) / 2;
+}
+async function checkAutoCoverage(lat, lng) {
+  coverageLayer.clearLayers();
+  window.autoCoverage = null;
+  const planSF = facets.reduce((s, f) => s + (f.flatSqFt || 0), 0);
+  if (!planSF) return;
+  try {
+    const d = 0.0005, bbox = `${lat - d},${lng - d},${lat + d},${lng + d}`;
+    const q = `[out:json][timeout:10];(way["building"](${bbox}););out geom;`;
+    const r = await fetch('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(q));
+    const data = await r.json();
+    const inside = (pt, vs) => { let c = false; for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
+      const xi = vs[i].lon, yi = vs[i].lat, xj = vs[j].lon, yj = vs[j].lat;
+      if (((yi > pt.lat) !== (yj > pt.lat)) && (pt.lon < (xj - xi) * (pt.lat - yi) / (yj - yi + 1e-12) + xi)) c = !c; } return c; };
+    // the building under the tap, or the one overlapping the most measured facets
+    const els = (data.elements || []).filter(e => e.geometry && e.geometry.length >= 3);
+    let b = els.find(e => inside({ lat, lon: lng }, e.geometry));
+    if (!b) {
+      let best = 0;
+      els.forEach(e => { const n = facets.filter(f => { const c = f.layer.getBounds().getCenter(); return inside({ lat: c.lat, lon: c.lng }, e.geometry); }).length; if (n > best) { best = n; b = e; } });
+    }
+    if (!b) return;
+    const footSF = _ringSqFt(b.geometry);
+    const ratio = planSF / footSF;
+    window.autoCoverage = { planSF, footSF, ratio };
+    if (ratio < 0.9) {
+      L.polygon(b.geometry.map(p => [p.lat, p.lon]), { color: '#ef4444', weight: 3, dashArray: '8,6', fill: false, interactive: false }).addTo(coverageLayer);
+      const pct = Math.round(ratio * 100);
+      autoToast(`⚠️ Google measured only ${pct}% of this building (${fmt(planSF, 0)} of ${fmt(footSF, 0)} sq ft footprint). Trees or shade may be hiding part of the roof — the red dashed line is the full building. Trace the missing area with Facet.`, 15000);
+      document.getElementById('modeHint').textContent = `⚠️ Coverage ${pct}% — trace the area inside the red dashed outline that has no facets.`;
+    }
+  } catch (e) { console.warn('coverage check skipped', e); }
+}
+
 window.startAutoMeasure = startAutoMeasure;
 window.runAutoMeasure = runAutoMeasure;
 

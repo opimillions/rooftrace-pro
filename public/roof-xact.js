@@ -28,6 +28,27 @@ function rxAddress() {
   return a.trim() || 'Roof';
 }
 
+// ── Roof extras entered by hand (sidebar "Roof Extras") ─────────────────────
+const RX_EXTRAS = [
+  { key: 'skylights',  id: 'rxe-skylights',  label: 'Skylights',          unit: 'ea' },
+  { key: 'chimneys',   id: 'rxe-chimneys',   label: 'Chimneys',           unit: 'ea' },
+  { key: 'pipejacks',  id: 'rxe-pipejacks',  label: 'Pipe jacks',         unit: 'ea' },
+  { key: 'vents',      id: 'rxe-vents',      label: 'Roof vents',         unit: 'ea' },
+  { key: 'step',       id: 'rxe-step',       label: 'Step flashing',      unit: 'LF' },
+  { key: 'headwall',   id: 'rxe-headwall',   label: 'Headwall flashing',  unit: 'LF' },
+  { key: 'sidewall',   id: 'rxe-sidewall',   label: 'Sidewall flashing',  unit: 'LF' },
+  { key: 'transition', id: 'rxe-transition', label: 'Transition',         unit: 'LF' },
+];
+function rxExtras() {
+  const out = {};
+  RX_EXTRAS.forEach(x => { const v = parseFloat(document.getElementById(x.id)?.value); out[x.key] = Number.isFinite(v) && v > 0 ? v : 0; });
+  return out;
+}
+// [label, "12 ea"] rows for the extras that were filled in
+function rxExtraRows(e = rxExtras()) {
+  return RX_EXTRAS.filter(x => e[x.key] > 0).map(x => [x.label, x.unit === 'LF' ? `${fmt(e[x.key], 0)} LF` : `${fmt(e[x.key], 0)} ea`]);
+}
+
 // ── Numbers ──────────────────────────────────────────────────────────────────
 function rxMeasurements() {
   const L = {};
@@ -64,6 +85,7 @@ function rxRows(m) {
     ['Perimeter (eaves + rakes)', ft(m.perimeter)],
     ['Drip edge', ft(m.drip)],
     ['Starter (eaves)', ft(m.eaves)],
+    ...rxExtraRows(),
   ];
 }
 
