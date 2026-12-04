@@ -157,11 +157,29 @@ enum ScanOutcome {
     case captured(CapturedRoom)
 }
 
+/// Plain-English text for RoomPlan's errors.
+func friendlyScanError(_ error: Error) -> String {
+    if let e = error as? RoomCaptureSession.CaptureError {
+        switch e {
+        case .exceedSceneSizeLimit:
+            return "This area is too big for one scan. Scan one room at a time (up to about 30 × 30 ft), then add the next room."
+        case .worldTrackingFailure:
+            return "The phone lost track of where it was. Move slower, keep the lights on, and avoid pointing at mirrors, windows or blank walls."
+        case .deviceTooHot:
+            return "The phone is too hot to scan. Let it cool down for a few minutes and try again."
+        default:
+            break
+        }
+    }
+    return "The scan stopped: \(error.localizedDescription)"
+}
+
 /// RoomPlan's capture view: live coaching while scanning, then the finished 3D model.
 final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate, RoomCaptureSessionDelegate {
     private var captureView: RoomCaptureView!
     private var started = false
-    var onResult: ((CapturedRoom) -> Void)?
+    /// Called with the finished room, plus a warning when the scan ended early but kept what it captured.
+    var onResult: ((CapturedRoom, String?) -> Void)?
     var onError: ((Error) -> Void)?
 
     override func viewDidLoad() {
@@ -187,14 +205,26 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
 
     func finish() { captureView.captureSession.stop() }
 
+    /// Start a fresh scan in the same screen (after an error).
+    func restart() {
+        captureView.captureSession.stop()
+        captureView.captureSession.run(configuration: RoomCaptureSession.Configuration())
+    }
+
+    // Always try to process what was captured, even when the session ended with an error
+    // (e.g. "scene exceeded limit"): RoomPlan can usually still build the part already scanned.
     func captureView(shouldPresent roomDataForProcessing: CapturedRoomData, error: Error?) -> Bool {
-        if let error { onError?(error) }
         return true
     }
 
     func captureView(didPresent processedResult: CapturedRoom, error: Error?) {
-        if let error { onError?(error); return }
-        onResult?(processedResult)
+        if !processedResult.walls.isEmpty {
+            onResult?(processedResult, error.map(friendlyScanError))
+        } else if let error {
+            onError?(error)
+        } else {
+            onResult?(processedResult, nil)
+        }
     }
 }
 
@@ -202,11 +232,21 @@ final class ScanModel: ObservableObject {
     let vc = RoomCaptureViewController()
     @Published var result: CapturedRoom?
     @Published var finishing = false
-    @Published var errorText: String?
+    @Published var errorText: String?      // scan failed, nothing usable
+    @Published var warningText: String?    // scan ended early, partial room kept
 
     init() {
-        vc.onResult = { [weak self] room in DispatchQueue.main.async { self?.result = room; self?.finishing = false } }
-        vc.onError = { [weak self] err in DispatchQueue.main.async { self?.errorText = err.localizedDescription; self?.finishing = false } }
+        vc.onResult = { [weak self] room, warning in
+            DispatchQueue.main.async { self?.result = room; self?.warningText = warning; self?.errorText = nil; self?.finishing = false }
+        }
+        vc.onError = { [weak self] err in
+            DispatchQueue.main.async { self?.errorText = friendlyScanError(err); self?.finishing = false }
+        }
+    }
+
+    func scanAgain() {
+        result = nil; errorText = nil; warningText = nil; finishing = false
+        vc.restart()
     }
 }
 
@@ -230,8 +270,16 @@ struct RoomScanScreen: View {
                         .buttonStyle(.bordered).tint(.white)
                     Spacer()
                     if let room = model.result {
+                        Button { model.scanAgain() } label: { Text("Rescan") }
+                            .buttonStyle(.bordered).tint(.white)
                         Button { onFinish(.captured(room)) } label: {
                             Label("Use This Scan", systemImage: "checkmark.circle.fill").bold()
+                        }
+                        .buttonStyle(.borderedProminent).tint(gold)
+                    } else if model.errorText != nil {
+                        // The session has ended: Done would do nothing, so offer a fresh scan instead
+                        Button { model.scanAgain() } label: {
+                            Label("Scan Again", systemImage: "arrow.clockwise").bold()
                         }
                         .buttonStyle(.borderedProminent).tint(gold)
                     } else {
@@ -247,12 +295,17 @@ struct RoomScanScreen: View {
                 }
                 .padding()
                 Spacer()
-                if let e = model.errorText {
+                if let w = model.warningText, model.result != nil {
+                    Text(w + " What was scanned is kept — tap Use This Scan to save it, or Rescan.")
+                        .font(.footnote).foregroundStyle(.black).multilineTextAlignment(.center).padding(10)
+                        .background(gold.opacity(0.95), in: RoundedRectangle(cornerRadius: 10))
+                        .padding(.horizontal).padding(.bottom, 30)
+                } else if let e = model.errorText {
                     Text(e).font(.footnote).foregroundStyle(.white).padding(10)
                         .background(.red.opacity(0.85), in: RoundedRectangle(cornerRadius: 10))
                         .padding(.bottom, 30)
                 } else if model.result == nil {
-                    Text("Point at the walls and walk the room slowly. Get every corner, door and window, then tap Done.")
+                    Text("Scan ONE room at a time. Point at the walls and walk the room slowly — every corner, door and window — then tap Done.")
                         .font(.footnote).foregroundStyle(.white).multilineTextAlignment(.center).padding(10)
                         .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
                         .padding(.horizontal).padding(.bottom, 30)
