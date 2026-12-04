@@ -104,200 +104,99 @@
     /* PDF hidden */
     @media print { .sidebar,.header,.bottom-bar { display:none; } #map { height:100vh; } }
 
-    /* ── Mobile Responsive ── */
-    /* iPhone app draws edge-to-edge: keep the top bar and map below the status bar */
-    html.native-app .header { padding-top: calc(10px + env(safe-area-inset-top, 0px)); }
+    /* ── Mobile Responsive (phones) ──
+       Layout, top to bottom: header (search + actions) · map · draw toolbar · stats strip.
+       Everything is pinned to the screen; the page itself never scrolls or slides sideways. */
     @media (max-width: 700px) {
-      html.native-app .header { padding-top: calc(6px + env(safe-area-inset-top, 0px)); }
-      html.native-app #map { top: calc(50px + env(safe-area-inset-top, 0px)); }
-      html.native-app .fence-toast { top: calc(110px + env(safe-area-inset-top, 0px)); }
-    }
-    @media (max-width: 700px) {
-      .app {
-        display: block;
-        height: 100vh;
-        position: relative;
-        overflow: hidden;
+      :root {
+        --safe-t: env(safe-area-inset-top, 0px);
+        --safe-b: env(safe-area-inset-bottom, 0px);
+        --hdr: calc(54px + var(--safe-t));
+        --tb: 54px;
+        --sb: calc(44px + var(--safe-b));
       }
-      /* Header: slim strip at top */
+      html, body { position: fixed; inset: 0; width: 100%; overflow: hidden; overscroll-behavior: none; touch-action: manipulation; }
+      .app { display: block; height: 100%; position: relative; overflow: hidden; }
+
+      /* Header: search + Go + 4 actions, one row */
       .header {
-        position: fixed;
-        top: 0; left: 0; right: 0;
-        z-index: 500;
-        padding: 6px 10px;
-        gap: 6px;
-        flex-wrap: nowrap;
+        position: fixed; top: 0; left: 0; right: 0; z-index: 500;
+        height: var(--hdr); padding: var(--safe-t) 8px 0; gap: 6px; flex-wrap: nowrap;
       }
-      .header .claim-fields { display: none; }
-      .header .logo { display: none; } /* hide logo on mobile to save space */
-      .header .btn-report { font-size: 0.75em; padding: 5px 8px; flex-shrink: 0; }
-      .header .btn-report .btn-txt { display: none; } /* icon-only so all buttons fit */
-      .header .btn-report { font-size: 1em; padding: 5px 6px; margin-right: 0 !important; }
-      #mobileHeaderSearch button { padding: 7px 10px !important; }
-      #mobileHeaderSearch { min-width: 0; }
-      /* Show mobile address search in header */
-      #mobileHeaderSearch {
-        display: flex !important;
-        flex: 1;
-        gap: 6px;
-        align-items: center;
+      .header .logo, .header .claim-fields, .header .btn-report.btn-account { display: none; }
+      #mobileHeaderSearch { display: flex !important; flex: 1 1 auto; min-width: 0; gap: 6px; align-items: center; }
+      #mobileHeaderSearch input { flex: 1; min-width: 0; height: 38px; padding: 0 10px !important; font-size: 16px; border-radius: 9px !important; background: #0f172a; border: 1.5px solid #2563eb; color: white; }
+      #mobileHeaderSearch button { height: 38px; padding: 0 12px !important; border-radius: 9px !important; flex-shrink: 0; }
+      .header .btn-report {
+        flex: 0 0 38px; width: 38px; height: 38px; padding: 0; margin: 0 !important;
+        display: flex; align-items: center; justify-content: center; font-size: 1.05em; border-radius: 9px;
       }
-      #mobileHeaderSearch input {
-        flex: 1;
-        background: #0f172a;
-        border: 1.5px solid #2563eb;
-        color: white;
-        padding: 7px 10px;
-        border-radius: 8px;
-        font-size: 16px;
-        outline: none;
-        min-width: 0;
-      }
-      #mobileHeaderSearch input::placeholder { color: #64748b; }
-      #mobileHeaderSearch button {
-        background: #2563eb;
-        color: white;
-        border: none;
-        border-radius: 8px;
-        padding: 7px 14px;
-        font-weight: 800;
-        font-size: 0.85em;
-        flex-shrink: 0;
-      }
-      /* Map: full screen, below header + toolbar */
+      .header .btn-report .btn-txt { display: none; }
+
+      /* Map fills the space between header and toolbar */
       #map {
-        position: fixed;
-        top: 50px; left: 0; right: 0; bottom: 96px;
-        height: auto !important;
-        width: 100% !important;
-        z-index: 1;
+        position: fixed !important; left: 0; right: 0;
+        top: var(--hdr); bottom: calc(var(--tb) + var(--sb));
+        height: auto !important; width: 100% !important; z-index: 1;
       }
-      /* Bottom bar: slim fixed strip */
-      .bottom-bar {
-        position: fixed;
-        bottom: 0; left: 0; right: 0;
-        z-index: 500;
-        padding: 4px 8px;
-        overflow-x: auto;
-        gap: 0;
-      }
-      .stat { min-width: 80px; padding: 2px 10px; }
-      .stat .lbl { font-size: 0.6em; }
-      .stat .val { font-size: 0.95em; }
-      .waste-pills { display: none; }
-      /* Sidebar: hidden by default, slides up as bottom drawer */
-      .sidebar {
-        position: fixed;
-        bottom: 56px; left: 0; right: 0;
-        z-index: 600;
-        max-height: 70vh;
-        overflow-y: auto;
-        border-right: none;
-        border-top: 2px solid #2563eb;
-        transform: translateY(100%);
-        transition: transform 0.3s ease;
-        border-radius: 16px 16px 0 0;
-      }
-      .sidebar.mobile-open {
-        transform: translateY(0);
-      }
-      /* Mobile toggle button */
-      #mobileDrawerBtn {
-        display: flex;
-        position: fixed;
-        bottom: 62px;
-        right: 14px;
-        z-index: 700;
-        background: #2563eb;
-        color: white;
-        border: none;
-        border-radius: 50%;
-        width: 52px;
-        height: 52px;
-        font-size: 1.4em;
-        align-items: center;
-        justify-content: center;
-        box-shadow: 0 4px 16px rgba(0,0,0,0.4);
-        cursor: pointer;
-      }
-      .mode-grid { grid-template-columns: repeat(4, auto); overflow-x: auto; }
-      .facet-list { max-height: 160px; }
-      /* Hide duplicate draw section in sidebar on mobile — toolbar handles it */
-      .sidebar .sidebar-section:nth-child(2) { display: none; }
-      /* Mobile mode toolbar — always visible strip above bottom bar */
+      .leaflet-control-zoom { display: none; }            /* pinch to zoom */
+      #imagerySwitcher { font-size: 11px !important; }
+
+      /* Draw toolbar: one row, swipe sideways for more */
       #mobileToolbar {
-        display: flex;
-        position: fixed;
-        bottom: 48px; left: 0; right: 0;
-        z-index: 600;
-        background: #0f172a;
-        border-top: 1px solid #2563eb;
-        overflow-x: auto;
-        gap: 4px;
-        padding: 6px 8px;
-        -webkit-overflow-scrolling: touch;
+        display: flex; position: fixed; left: 0; right: 0; bottom: var(--sb); z-index: 600;
+        height: var(--tb); align-items: center; gap: 6px; padding: 0 8px;
+        background: #0f172a; border-top: 1px solid #2563eb;
+        overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none;
       }
+      #mobileToolbar::-webkit-scrollbar { display: none; }
       #mobileToolbar .mtb-btn {
-        flex: 1 1 0;
-        min-width: 0;
-        padding: 8px 4px;
-        border-radius: 8px;
-        border: 2px solid;
-        font-size: 0.7em;
-        font-weight: 700;
-        cursor: pointer;
-        background: transparent;
-        white-space: nowrap;
-        color: white;
-        text-align: center;
+        flex: 0 0 auto; min-width: 58px; height: 38px; padding: 0 12px;
+        border-radius: 9px; border: 2px solid; background: transparent; color: white;
+        font-size: 0.8em; font-weight: 700; white-space: nowrap; cursor: pointer;
       }
-      #mobileToolbar .mtb-btn.active {
-        color: #0f172a !important;
+      #mobileToolbar .mtb-btn.icon { min-width: 42px; padding: 0; font-size: 1em; }
+      #mobileToolbar .mtb-sep { flex: 0 0 1px; height: 26px; background: #334155; }
+
+      /* Stats strip at the very bottom (clears the iPhone home bar) */
+      .bottom-bar {
+        position: fixed; left: 0; right: 0; bottom: 0; z-index: 500;
+        height: var(--sb); padding: 0 4px var(--safe-b); align-items: center;
+        overflow-x: auto; overflow-y: hidden; scrollbar-width: none; border-top: 1px solid #334155;
       }
-      /* shift map to make room for header + address bar + toolbar */
-      #map {
-        top: 90px !important;
-        bottom: 96px !important;
+      .bottom-bar::-webkit-scrollbar { display: none; }
+      .stat { flex: 0 0 auto; min-width: 0; padding: 0 12px; gap: 1px; }
+      .stat .lbl { font-size: 0.58em; letter-spacing: 0.5px; white-space: nowrap; }
+      .stat .val { font-size: 0.92em; white-space: nowrap; }
+      .waste-pills { display: none; }
+
+      /* Tools drawer: fully hidden until opened, sits above the toolbar */
+      .sidebar {
+        position: fixed; left: 0; right: 0; bottom: calc(var(--tb) + var(--sb)); z-index: 650;
+        max-height: 60vh; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: 72px;
+        border-right: none; border-top: 2px solid #2563eb; border-radius: 16px 16px 0 0;
+        box-shadow: 0 -8px 24px rgba(0,0,0,0.45);
+        transform: translateY(calc(100% + var(--tb) + var(--sb) + 20px));
+        visibility: hidden; transition: transform 0.28s ease, visibility 0s linear 0.28s;
       }
-      /* Mobile address bar pinned below header */
-      #mobileAddrBar {
-        display: flex;
-        position: fixed;
-        top: 44px; left: 0; right: 0;
-        z-index: 490;
-        background: #172235;
-        border-bottom: 2px solid #2563eb;
-        padding: 6px 10px;
-        gap: 8px;
-        align-items: center;
-        height: 46px;
-      }
-      #mobileAddrBar input {
-        flex: 1;
-        background: #0f172a;
-        border: 1.5px solid #2563eb;
-        color: white;
-        padding: 8px 12px;
-        border-radius: 8px;
-        font-size: 16px;
-        outline: none;
-      }
-      #mobileAddrBar input::placeholder { color: #64748b; }
-      #mobileAddrBar button {
-        background: #2563eb;
-        color: white;
-        border: none;
-        border-radius: 8px;
-        padding: 8px 18px;
-        font-weight: 800;
-        font-size: 0.9em;
-        white-space: nowrap;
-        font-size: 0.85em;
-      }
-      /* drawer btn still available for facets/pitch */
+      .sidebar.mobile-open { transform: translateY(0); visibility: visible; transition: transform 0.28s ease; }
+      /* Address + draw modes already live in the header and toolbar */
+      .sidebar .sidebar-section:nth-child(1), .sidebar .sidebar-section:nth-child(2) { display: none; }
+      .facet-list { max-height: 30vh; }
+
+      /* Tools button: bottom-right of the map */
       #mobileDrawerBtn {
-        bottom: 106px !important;
+        display: flex; position: fixed; right: 12px; bottom: calc(var(--tb) + var(--sb) + 12px); z-index: 700;
+        width: 48px; height: 48px; border: none; border-radius: 50%;
+        background: #2563eb; color: white; font-size: 1.25em;
+        align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,0.45); cursor: pointer;
       }
+      .leaflet-bottom.leaflet-right { margin-right: 66px; } /* keep attribution clear of the Tools button */
+      .mobile-claim-fields { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .mobile-claim-fields input { max-width: none !important; width: 100%; min-width: 0; background: #0f172a; border: 1px solid #334155; color: white; padding: 9px 10px; border-radius: 7px; font-size: 16px; }
+      .mobile-claim-fields input::placeholder { color: #64748b; }
+      #mobileAddrBar { display: none !important; }
+      .fence-toast { top: calc(var(--hdr) + 12px); }
     }
     /* Fence mode */
     #fencePanel { display:none; position:fixed; left:300px; bottom:84px; z-index:650; background:#0f172a; border:2px solid #ec4899; border-radius:12px; padding:10px 12px; width:340px; color:white; box-shadow:0 6px 20px rgba(0,0,0,.45); font-family:Arial,sans-serif; }
@@ -330,7 +229,7 @@
     .fence-note { color:#94a3b8; font-size:.8em; line-height:1.45; margin:0 0 12px; }
     .fence-toast { position:fixed; left:50%; top:110px; transform:translateX(-50%); background:#0f172a; border:1px solid #ec4899; color:white; padding:9px 14px; border-radius:9px; z-index:1200; font:600 13px Arial,sans-serif; }
     @media (max-width: 768px) {
-      #fencePanel { left:8px; right:72px; width:auto; bottom:104px; padding:8px 10px; }
+      #fencePanel { left:8px; right:68px; width:auto; bottom:calc(54px + 44px + env(safe-area-inset-bottom, 0px) + 8px); padding:8px 10px; }
     }
     /* Hide mobile-only elements on desktop */
     #mobileDrawerBtn { display: none; }
@@ -359,8 +258,8 @@
     <button class="btn-report" onclick="openInterior()" style="background:#7c3aed;color:white;margin-right:4px" title="Interior rooms (LiDAR)">&#128208;<span class="btn-txt"> Interior</span></button>
     <button class="btn-report" onclick="showSummary()" style="background:#16a34a;margin-right:4px" title="Summary">&#128203;<span class="btn-txt"> Summary</span></button>
     <button class="btn-report" onclick="showEstimate()" style="background:#f59e0b;margin-right:4px" title="Estimate">&#128176;<span class="btn-txt"> Estimate</span></button>
-    <button class="btn-report" onclick="generatePDF()" title="PDF Report">&#128196;<span class="btn-txt"> PDF Report</span></button>
-    <button class="btn-report" onclick="location.href='/account'" style="background:#334155;margin-left:4px" title="Account">&#128100;<span class="btn-txt"> Account</span></button>
+    <button class="btn-report" id="btnPdf" onclick="generatePDF()" title="PDF Report">&#128196;<span class="btn-txt"> PDF Report</span></button>
+    <button class="btn-report btn-account" onclick="location.href='/account'" style="background:#334155;margin-left:4px" title="Account">&#128100;<span class="btn-txt"> Account</span></button>
   </header>
 
   <!-- Sidebar -->
@@ -444,6 +343,7 @@
 
   <!-- Mobile Drawing Toolbar (always visible on mobile) -->
   <div id="mobileToolbar">
+    <button class="mtb-btn" id="mtb-facet" style="border-color:#2563eb;color:#2563eb" onclick="setMode('facet');updateMtb('facet')">Facet</button>
     <button class="mtb-btn" id="mtb-hip"   style="border-color:#ea580c;color:#ea580c" onclick="setMode('hip');updateMtb('hip')">Hip</button>
     <button class="mtb-btn" id="mtb-ridge" style="border-color:#dc2626;color:#dc2626" onclick="setMode('ridge');updateMtb('ridge')">Ridge</button>
     <button class="mtb-btn" id="mtb-valley" style="border-color:#16a34a;color:#16a34a" onclick="setMode('valley');updateMtb('valley')">Valley</button>
@@ -451,8 +351,9 @@
     <button class="mtb-btn" id="mtb-rake"  style="border-color:#7c3aed;color:#7c3aed" onclick="setMode('rake');updateMtb('rake')">Rake</button>
     <button class="mtb-btn" id="mtb-drip"  style="border-color:#0891b2;color:#0891b2" onclick="setMode('drip');updateMtb('drip')">Drip</button>
     <button class="mtb-btn" id="mtb-fence" style="border-color:#ec4899;color:#ec4899" onclick="setMode('fence')">Fence</button>
-    <button class="mtb-btn" id="mtb-undo"  style="border-color:#94a3b8;color:#fff;background:#334155" onclick="undoLast()">&#8617;</button>
-    <button class="mtb-btn" id="mtb-clear" style="border-color:#dc2626;color:#fff;background:#7f1d1d" onclick="if(confirm('Clear all?'))clearAllLayers()">&#10005;</button>
+    <span class="mtb-sep"></span>
+    <button class="mtb-btn icon" id="mtb-undo"  style="border-color:#94a3b8;color:#fff;background:#334155" onclick="undoLast()">&#8617;</button>
+    <button class="mtb-btn icon" id="mtb-clear" style="border-color:#dc2626;color:#fff;background:#7f1d1d" onclick="if(confirm('Clear all?'))clearAllLayers()">&#10005;</button>
   </div>
 
   <!-- Bottom Bar -->
@@ -578,7 +479,7 @@ imagerySwitcher.onAdd = function() {
   div.style.cssText = 'background:white;padding:4px;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,0.2);font-size:11px;display:flex;gap:2px;';
   div.innerHTML = `
     <div style="font-weight:700;color:#475569;padding:4px 6px;align-self:center;">Imagery:</div>
-    <button data-imagery="esri" class="active" onclick="switchImagery('esri')" style="padding:4px 8px;border:1px solid #cbd5e1;background:#2563eb;color:white;border-radius:4px;cursor:pointer;font-weight:600;">Esri</button>
+    <button data-imagery="esri" class="active" onclick="switchImagery('esri')" style="padding:4px 8px;border:1px solid #cbd5e1;background:white;color:#334155;border-radius:4px;cursor:pointer;font-weight:600;">Esri</button>
     <button data-imagery="google" onclick="switchImagery('google')" style="padding:4px 8px;border:1px solid #cbd5e1;background:white;color:#334155;border-radius:4px;cursor:pointer;font-weight:600;">Google</button>
     <button data-imagery="usgs" onclick="switchImagery('usgs')" style="padding:4px 8px;border:1px solid #cbd5e1;background:white;color:#334155;border-radius:4px;cursor:pointer;font-weight:600;">USGS</button>
   `;
@@ -643,11 +544,11 @@ function buildDrawControl(mode) {
 }
 
 function updateMtb(activeMode) {
-  const modes = ['ridge','hip','valley','eaves','rake','drip'];
+  const modes = ['facet','ridge','hip','valley','eaves','rake','drip'];
   modes.forEach(m => {
     const btn = document.getElementById('mtb-' + m);
     if (!btn) return;
-    const colors = {ridge:'#dc2626',hip:'#ea580c',valley:'#16a34a',eaves:'#d97706',rake:'#7c3aed',drip:'#0891b2'};
+    const colors = {facet:'#2563eb',ridge:'#dc2626',hip:'#ea580c',valley:'#16a34a',eaves:'#d97706',rake:'#7c3aed',drip:'#0891b2'};
     const c = colors[m] || '#fff';
     if (m === activeMode) {
       btn.style.background = c;
@@ -1220,8 +1121,9 @@ function clearAllLayers() {
 
 // ── PDF Report ────────────────────────────────────────────────────────────────
 function generatePDF() {
-  const btn = document.querySelector('.btn-report');
-  if (btn) { btn.innerHTML = '⏳ Loading tiles...'; btn.disabled = true; }
+  const btn = document.getElementById('btnPdf');
+  const btnIdle = '&#128196;<span class="btn-txt"> PDF Report</span>';
+  if (btn) { btn.innerHTML = '⏳<span class="btn-txt"> Loading tiles...</span>'; btn.disabled = true; }
 
   // Fit map to ALL drawn features (facets + all line layers)
   const allDrawnLayers = [
@@ -1244,28 +1146,40 @@ function generatePDF() {
   // Use leaflet-image for pixel-perfect tile capture (no CORS/offset issues)
   function captureLeaflet(withTracings, cb) {
     if (!withTracings) layersToHide.forEach(l => map.removeLayer(l));
-    leafletImage(map, function(err, canvas) {
-      if (!withTracings) layersToHide.forEach(l => map.addLayer(l));
-      if (err || !canvas) { cb(null); return; }
-      cb(canvas.toDataURL('image/jpeg', 0.88));
-    });
+    // Give up after 12s if imagery tiles never finish (slow connection / blocked tiles)
+    let done = false;
+    const finish = (img) => {
+      if (done) return; done = true;
+      if (!withTracings) layersToHide.forEach(l => { if (!map.hasLayer(l)) map.addLayer(l); });
+      cb(img);
+    };
+    setTimeout(() => finish(null), 12000);
+    try {
+      leafletImage(map, function(err, canvas) {
+        if (err || !canvas) { finish(null); return; }
+        try { finish(canvas.toDataURL('image/jpeg', 0.88)); } catch (e) { finish(null); }
+      });
+    } catch (e) { finish(null); }
   }
 
   // Wait for map to settle after fitBounds
   function waitForSettle(cb) {
-    map.once('moveend', () => setTimeout(cb, 1800));
-    setTimeout(cb, 2800);
+    let fired = false;
+    const go = () => { if (!fired) { fired = true; cb(); } };   // run once, not twice
+    map.once('moveend', () => setTimeout(go, 1800));
+    setTimeout(go, 2800);
   }
 
   waitForSettle(() => {
-    if (btn) btn.innerHTML = '⏳ Capturing...';
+    if (btn) btn.innerHTML = '⏳<span class="btn-txt"> Capturing...</span>';
     // Capture satellite (no tracings)
     captureLeaflet(false, satImg => {
-      if (btn) btn.innerHTML = '⏳ Capturing tracings...';
+      if (btn) btn.innerHTML = '⏳<span class="btn-txt"> Capturing tracings...</span>';
       // Capture with tracings
       captureLeaflet(true, tracingImg => {
-        buildPDF(tracingImg, satImg);
-        if (btn) { btn.innerHTML = '&#128196; PDF Report'; btn.disabled = false; }
+        try { buildPDF(tracingImg, satImg); }
+        catch (e) { console.error(e); alert('Could not build the PDF: ' + e.message); }
+        finally { if (btn) { btn.innerHTML = btnIdle; btn.disabled = false; } }
       });
     });
   });
@@ -2375,6 +2289,22 @@ window.addEventListener('load', () => {
   setTimeout(() => setMode('ridge'), 200);
   // Show mobile-only elements on small screens
   if (window.innerWidth <= 700) {
+    // Claim fields + Account live in the Tools drawer on phones
+    const sb = document.querySelector('.sidebar');
+    const cf = document.querySelector('.header .claim-fields');
+    if (sb && cf && !document.getElementById('mobileClaimSection')) {
+      const sec = document.createElement('div');
+      sec.className = 'sidebar-section'; sec.id = 'mobileClaimSection';
+      sec.innerHTML = '<h3>&#128221; Claim Info</h3>';
+      cf.classList.add('mobile-claim-fields');
+      sec.appendChild(cf);
+      const acct = document.createElement('button');
+      acct.textContent = '\u{1F464} Account';
+      acct.onclick = () => { location.href = '/account'; };
+      acct.style.cssText = 'margin-top:12px;width:100%;background:#334155;color:white;border:none;border-radius:8px;padding:10px;font-weight:700;font-size:0.85em';
+      sec.appendChild(acct);
+      sb.appendChild(sec);
+    }
     const search = document.getElementById('mobileHeaderSearch');
     const tb = document.getElementById('mobileToolbar');
     const drawerBtn = document.getElementById('mobileDrawerBtn');
