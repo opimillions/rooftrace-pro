@@ -323,7 +323,6 @@
       </div>
       <div style="margin-top:10px;font-size:0.72em;color:#475569;line-height:1.5">
         💡 <strong style="color:#64748b">Tips:</strong><br>
-        • Double-click a line to delete it<br>
         • Right-click a line to delete it<br>
         • Hover near a point to snap to it
       </div>
@@ -835,7 +834,7 @@ map.on('click', function(e) {
 });
 
 // ── Map Events ────────────────────────────────────────────────────────────────
-// ── Double-click any line to delete it ────────────────────────────────────────
+// ── Delete a line: right-click (double-click is taken by drawing) ─────────────
 const lineLayers = [ridgeLayer, hipLayer, valleyLayer, dripLayer, rakeLayer, eavesLayer];
 
 function attachLineEvents(layer, parentGroup) {
