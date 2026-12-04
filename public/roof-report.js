@@ -84,7 +84,7 @@ function rrData() {
   // Ventilation (attic floor ≈ plan area under the steep-slope roof)
   const attic = steep.reduce((s, f) => s + f.flatSqFt, 0) || m.flat;
   const nfva300 = attic * 144 / 300, nfva150 = attic * 144 / 150;
-  return { m, steepSF, lowSF, pitchRows, attic, nfva300, nfva150 };
+  return { m, steepSF, lowSF, pitchRows, attic, nfva300, nfva150, x: rxExtras() };
 }
 
 const rrCeil = v => Math.max(0, Math.ceil(v - 1e-9));
@@ -106,8 +106,15 @@ function rrSteepMaterials(d) {
     ['Eave drip edge (10 ft)', 'piece', w => rrCeil(m.eaves * (1 + w) / 10)],
     ['Rake drip edge (10 ft)', 'piece', w => rrCeil(m.rake * (1 + w) / 10)],
     ['Valley metal W (10 ft)', 'piece', w => rrCeil(m.valley * (1 + w) / 10)],
+    ...(d.x.step ? [['Step flashing 5×7 (one per 5" course ~2.4 per LF)', 'piece', w => rrCeil(d.x.step * 2.4 * (1 + w))]] : []),
+    ...(d.x.headwall ? [['Headwall flashing (10 ft)', 'piece', w => rrCeil(d.x.headwall * (1 + w) / 10)]] : []),
+    ...(d.x.sidewall ? [['Sidewall / counter flashing (10 ft)', 'piece', w => rrCeil(d.x.sidewall * (1 + w) / 10)]] : []),
+    ...(d.x.chimneys ? [['Chimney flashing kit (apron, steps, back pan, counter)', 'ea', () => d.x.chimneys]] : []),
+    ...(d.x.skylights ? [['Skylight flashing kit', 'kit', () => d.x.skylights]] : []),
+    ...(d.x.pipejacks ? [['Pipe jack / plumbing vent boot', 'ea', () => d.x.pipejacks]] : []),
     ['Ventilation', null],
     ['Ridge vent (4 ft sections)', 'piece', w => rrCeil(m.ridge * (1 + w) / 4)],
+    ...(d.x.vents ? [['Roof vents (replace in kind)', 'ea', () => d.x.vents]] : []),
     ['Accessories', null],
     ['Coil nails 1-1/4" (~20 SQ / box)', 'box', w => rrCeil(sq * (1 + w) / 20)],
     ['Plastic cap nails (~40 SQ / box)', 'box', w => rrCeil(sq * (1 + w) / 40)],
@@ -224,10 +231,17 @@ async function generateRoofReport() {
     const right = box('MEASUREMENT BREAKDOWN', [
       ['Ridge', LF(m.ridge)], ['Hip', LF(m.hip)], ['Valley', LF(m.valley)],
       ['Eave', LF(m.eaves)], ['Rake', LF(m.rake)], ['Drip edge (eave + rake)', LF(m.drip)],
+      ...rxExtraRows(),
     ], M + colW + 14, y, colW);
     y = Math.max(left, right) + 14;
     doc.setFontSize(7.5); doc.setTextColor(...GREY);
     doc.text('Hip, valley and rake lengths are true (sloped) lengths where auto-measured. Measurements from aerial imagery; verify on site.', M, y);
+    const cov = window.autoCoverage;
+    if (cov && cov.ratio < 0.9) {
+      y += 14; doc.setTextColor(185, 28, 28); doc.setFont(undefined, 'bold'); doc.setFontSize(8.5);
+      doc.text(doc.splitTextToSize(`Coverage warning: the auto-measurement covered ${Math.round(cov.ratio * 100)}% of the building footprint (${fmt(cov.planSF, 0)} of ${fmt(cov.footSF, 0)} sq ft). Part of the roof may be hidden by trees and missing from these totals unless traced by hand.`, PW - M * 2), M, y);
+      doc.setFont(undefined, 'normal');
+    }
     doc.setTextColor(0);
 
     // 2 · Top view
@@ -276,6 +290,7 @@ async function generateRoofReport() {
     box('TOTALS', [
       ['Roof area', `${fmt(m.sloped, 0)} sq ft`], ['Facets', facets.length], ['Predominant pitch', m.predominant],
       ['Ridge', LF(m.ridge)], ['Hip', LF(m.hip)], ['Valley', LF(m.valley)], ['Rake', LF(m.rake)], ['Eave', LF(m.eaves)],
+      ...rxExtraRows(),
     ], M, y, PW - M * 2);
 
     // 7 · Steep-slope materials
@@ -320,7 +335,7 @@ async function generateRoofReport() {
     const right2 = box('EXHAUST OPTIONS (1/300)', [
       ['Ridge vent needed (18 sq in / LF)', `${Math.ceil(ridgeNeeded)}'`],
       ['Ridge available', LF(m.ridge)],
-      [m.ridge >= ridgeNeeded ? 'Ridge vent covers exhaust' : 'Shortfall', m.ridge >= ridgeNeeded ? '✓' : `${fmt((ridgeNeeded - m.ridge) * 18, 0)} sq in`],
+      [m.ridge >= ridgeNeeded ? 'Ridge vent covers exhaust' : 'Shortfall', m.ridge >= ridgeNeeded ? 'Yes' : `${fmt((ridgeNeeded - m.ridge) * 18, 0)} sq in`],
       ['Box vents (50 sq in each)', `${rrCeil(ex300 / 50)} vents`],
     ], M + colW + 14, y, colW);
     y = Math.max(left2, right2) + 14;
