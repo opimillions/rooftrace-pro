@@ -277,6 +277,7 @@
     <!-- Draw Mode -->
     <div class="sidebar-section">
       <h3>&#9998; Draw Mode</h3>
+      <button class="auto-btn" onclick="startAutoMeasure()" style="width:100%;margin-bottom:8px;background:linear-gradient(135deg,#f59e0b,#ea580c);color:#111;border:none;border-radius:8px;padding:10px;font-weight:800;font-size:0.9em;cursor:pointer">⚡ Auto-Measure Roof</button>
       <div class="mode-grid">
         <button id="mode-facet"  class="mode-btn active" style="border-color:#2563eb;color:#2563eb"  onclick="setMode('facet')">&#9632; Facet</button>
         <button id="mode-ridge"  class="mode-btn"        style="border-color:#dc2626;color:#dc2626"  onclick="setMode('ridge')">&#8213; Ridge</button>
@@ -342,6 +343,7 @@
 
   <!-- Mobile Drawing Toolbar (always visible on mobile) -->
   <div id="mobileToolbar">
+    <button class="mtb-btn auto-btn" onclick="startAutoMeasure()" style="background:#f59e0b;border-color:#f59e0b;color:#111">⚡ Auto</button>
     <button class="mtb-btn" id="mtb-facet" style="border-color:#2563eb;color:#2563eb" onclick="setMode('facet');updateMtb('facet')">Facet</button>
     <button class="mtb-btn" id="mtb-hip"   style="border-color:#ea580c;color:#ea580c" onclick="setMode('hip');updateMtb('hip')">Hip</button>
     <button class="mtb-btn" id="mtb-ridge" style="border-color:#dc2626;color:#dc2626" onclick="setMode('ridge');updateMtb('ridge')">Ridge</button>
@@ -686,8 +688,110 @@ function removeFacet(id) {
   renderFacets();
 }
 
+// ── ⚡ One-click auto-measure (Google 3D roof data) ─────────────────────────────
+let autoPick = false, autoBusy = false;
+
+function autoToast(msg, ms = 4500) {
+  document.querySelectorAll('.auto-toast').forEach(t => t.remove());
+  const t = document.createElement('div');
+  t.className = 'fence-toast auto-toast';
+  t.style.borderColor = '#f59e0b'; t.style.maxWidth = '92vw'; t.style.textAlign = 'center';
+  t.textContent = msg; document.body.appendChild(t);
+  if (ms) setTimeout(() => t.remove(), ms);
+  return t;
+}
+
+function startAutoMeasure() {
+  if (autoBusy) return;
+  // Leave facet/fence drawing so the next tap isn't taken as a polygon point
+  if (currentMode === 'facet' || currentMode === 'fence') { setMode('ridge'); if (typeof updateMtb === 'function') updateMtb('ridge'); }
+  if (segmentStart) { segmentStart = null; if (segmentPreview) { map.removeLayer(segmentPreview); segmentPreview = null; } }
+  autoPick = true;
+  document.getElementById('map').style.cursor = 'crosshair';
+  autoToast('⚡ Tap the middle of the roof to measure it', 6000);
+}
+
+function _pitchKeyFromDeg(deg) {
+  const rise = 12 * Math.tan(deg * Math.PI / 180);
+  let best = '6/12', bd = Infinity;
+  Object.keys(pitchMultipliers).forEach(k => { const d = Math.abs(parseInt(k) - rise); if (d < bd) { bd = d; best = k; } });
+  return best;
+}
+
+async function runAutoMeasure(lat, lng, opts = {}) {
+  if (autoBusy) return false;
+  const hasWork = facets.length || [ridgeLayer,hipLayer,valleyLayer,dripLayer,rakeLayer,eavesLayer].some(l => l.getLayers().length);
+  if (hasWork && !confirm('Replace the current tracing with the auto-measurement?')) return false;
+  autoBusy = true;
+  const btns = document.querySelectorAll('.auto-btn');
+  btns.forEach(b => { b.dataset.label = b.dataset.label || b.innerHTML; b.innerHTML = '⏳ Measuring…'; b.disabled = true; });
+  let toast = autoToast('⏳ Measuring the roof from Google 3D data…', 0);
+  try {
+    const r = await fetch(`/api/roof/auto?lat=${lat}&lng=${lng}`);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(d.error || 'Auto-measure failed'), { status: r.status });
+    toast.remove(); toast = null;
+    applyAutoResult(d);
+    return true;
+  } catch (err) {
+    if (toast) { toast.remove(); toast = null; }
+    if (!opts.quietFail || err.status !== 404) autoToast('⚠️ ' + err.message, 7000);
+    return false;
+  } finally {
+    if (toast) toast.remove();
+    autoBusy = false;
+    btns.forEach(b => { b.innerHTML = b.dataset.label; b.disabled = false; });
+  }
+}
+
+function applyAutoResult(d) {
+  // Start clean
+  facets.forEach(f => facetLayer.removeLayer(f.layer)); facets.length = 0; facetCounter = 0;
+  [facetLayer,ridgeLayer,hipLayer,valleyLayer,dripLayer,rakeLayer,eavesLayer].forEach(l => l.clearLayers());
+
+  const bounds = L.latLngBounds([]);
+  d.facets.forEach(f => {
+    const shape = f.polygon && f.polygon.length >= 3
+      ? L.polygon(f.polygon, { color:'#2563eb', fillColor:'#3b82f6', fillOpacity:0.22, weight:2 })
+      : L.rectangle(f.box, { color:'#94a3b8', fillColor:'#94a3b8', fillOpacity:0.12, weight:1.5, dashArray:'5,4' });
+    facetLayer.addLayer(shape);
+    bounds.extend(shape.getBounds());
+    const pitch = _pitchKeyFromDeg(f.pitchDeg);
+    const facet = {
+      id: Date.now() + '-' + Math.random().toString(16).slice(2),
+      label: getNextLabel(), pitch, layer: shape, auto: true,
+      flatSqFt: f.flatSqFt, slopedSqFt: f.slopedSqFt,
+      mult: f.flatSqFt ? f.slopedSqFt / f.flatSqFt : pitchMultipliers[pitch],
+      perimFt: 0
+    };
+    shape.bindTooltip(`<b>${facet.label}</b><br>${fmt(facet.slopedSqFt,0)} sq ft · ${pitch}`, { permanent:true, direction:'center', className:'facet-label' });
+    facets.push(facet);
+  });
+
+  const layerFor = { ridge: ridgeLayer, hip: hipLayer, valley: valleyLayer, eaves: eavesLayer, rake: rakeLayer };
+  Object.keys(layerFor).forEach(k => (d.lines[k] || []).forEach(l => {
+    const st = modeStyles[k];
+    const line = L.polyline(l.path, { color: st.color, weight: st.weight, opacity: 0.9, lenFt: l.ft });
+    layerFor[k].addLayer(line);
+    attachLineEvents(line, layerFor[k]);
+    undoStack.push({ layer: line, group: layerFor[k] });
+  }));
+
+  renderFacets();
+  if (bounds.isValid()) map.fitBounds(bounds.pad(0.25));
+  const dt = d.imageryDate;
+  const when = dt ? ` · imagery ${String(dt.month).padStart(2,'0')}-${String(dt.day).padStart(2,'0')}-${dt.year}` : '';
+  autoToast(d.outlines
+    ? `✅ ${d.facets.length} facets measured${when}. Check the lines — right-click to delete, draw any that are missing.`
+    : `✅ ${d.facets.length} facets measured (area & pitch). Outlines weren't available here — draw ridges, hips and eaves by hand.`, 9000);
+  document.getElementById('modeHint').textContent = '⚡ Auto-measured. Review the lines, delete any wrong ones, and draw any that are missing.';
+}
+window.startAutoMeasure = startAutoMeasure;
+window.runAutoMeasure = runAutoMeasure;
+
 // ── Line Length ───────────────────────────────────────────────────────────────
 function lineLengthFt(layer) {
+  if (layer.options && layer.options.lenFt) return layer.options.lenFt;   // auto-measured: true sloped length
   const lls = layer.getLatLngs();
   let t = 0;
   for (let i = 0; i < lls.length - 1; i++) t += map.distance(lls[i], lls[i+1]);
@@ -795,6 +899,7 @@ map.on('mousemove', function(e) {
 });
 
 map.on('click', function(e) {
+  if (autoPick) { autoPick = false; document.getElementById('map').style.cursor = ''; runAutoMeasure(e.latlng.lat, e.latlng.lng); return; }
   if (currentMode === 'facet' || currentMode === 'fence') return;
   if (e.originalEvent.target.closest && e.originalEvent.target.closest('.leaflet-draw')) return;
 
@@ -942,7 +1047,8 @@ function showPendingPin(lat, lon, sourceLabel) {
   pendingPinMarker.on('click', async () => {
     const ll = pendingPinMarker.getLatLng();
     map.removeLayer(pendingPinMarker); pendingPinMarker = null;
-    await fetchBuildingFootprint(ll.lat, ll.lng);
+    const ok = await runAutoMeasure(ll.lat, ll.lng, { quietFail: true });
+    if (!ok) await fetchBuildingFootprint(ll.lat, ll.lng);   // no 3D data: fall back to the footprint
   });
 }
 
@@ -964,7 +1070,7 @@ async function geocodeAddress() {
     // near a property line.
     showPendingPin(hit.lat, hit.lon, hit.source === 'census' ? 'US Census' : 'OSM');
     document.getElementById('modeHint').textContent =
-      '📍 Pin dropped on geocoded address. Drag it onto the correct roof, then CLICK the pin to trace.';
+      '📍 Pin dropped on the address. Drag it onto the correct roof, then TAP the pin to auto-measure.';
   } catch(e) {
     console.error('Geocode error:', e);
     alert('Geocoding error. Please try again.');

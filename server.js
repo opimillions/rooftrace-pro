@@ -153,6 +153,9 @@ app.use('/api/interior', require('./routes/interior'));
 // ── Pricing (area price sheets, contractor pricing, local pricing requests) ───
 app.use('/api/pricing', require('./routes/pricing'));
 
+// ── One-click roof measurement (Google Solar API) ───────────────────────────
+app.use('/api/roof', require('./routes/autoRoof'));
+
 // ── Me API ────────────────────────────────────────────────────────────────────
 
 app.get('/api/admin/users', requireAuth, requireAdmin, async (req, res) => res.json(await userOps.getAll()));

@@ -1,7 +1,7 @@
 {
   "name": "rooftrace-pro",
   "version": "1.0.0",
-  "description": "RoofTrace Pro — Aerial Roof Measurement Tool by First Call Public Adjusters",
+  "description": "RoofTrace Pro \u2014 Aerial Roof Measurement Tool by First Call Public Adjusters",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
@@ -12,10 +12,15 @@
     "cookie-parser": "^1.4.6",
     "dotenv": "^16.3.1",
     "express": "^4.18.2",
+    "geotiff": "^2.1.3",
     "jsonwebtoken": "^9.0.2",
     "nedb-promises": "^6.2.3",
     "node-cron": "^3.0.3",
     "nodemailer": "^6.9.0",
+    "proj4": "^2.12.1",
     "stripe": "^14.0.0"
+  },
+  "engines": {
+    "node": ">=18"
   }
 }
