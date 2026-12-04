@@ -317,6 +317,7 @@
     <!-- Actions -->
     <div class="sidebar-section">
       <div class="action-btns">
+        <button onclick="openRoofXactimate()" style="background:linear-gradient(135deg,#1d4ed8,#7c3aed);color:white;padding:10px;border-radius:7px;border:none;font-size:0.85em;font-weight:800;cursor:pointer">&#128208; Send to Xactimate (underlay + measurements)</button>
         <button onclick="autoCompleteFacets()" style="background:#064e3b;color:#6ee7b7;padding:9px;border-radius:7px;border:none;font-size:0.82em;font-weight:700;cursor:pointer">&#10024; Auto-Complete Facets</button>
         <button onclick="calcPerimeter()" style="background:#1e3a5f;color:#93c5fd;padding:9px;border-radius:7px;border:none;font-size:0.82em;font-weight:700;cursor:pointer">&#9711; Calculate Perimeter</button>
         <button onclick="undoLast()" style="background:#374151;color:#d1d5db;padding:9px;border-radius:7px;border:none;font-size:0.82em;font-weight:700;cursor:pointer">&#8617; Undo Last (Ctrl+Z)</button>
@@ -2422,5 +2423,6 @@ window.addEventListener('load', () => {
 });
 </script>
 <script src="/fence.js?v=1"></script>
+<script src="/roof-xact.js?v=1"></script>
 </body>
 </html>
