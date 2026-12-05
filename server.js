@@ -32,6 +32,7 @@ if (process.env.NODE_ENV === 'production') {
 // Plans are sold on the website only (Apple rule 3.1.3): inside the app the
 // marketing page goes to sign-in, /upgrade shows a plain plan note with no
 // prices or purchase links, and Stripe checkout is refused.
+const signupAlerts = require('./lib/signup-alerts');
 const inIosApp = req => /RoofTraceProApp\//.test(req.get('user-agent') || '');
 app.use((req, res, next) => {
   if (!inIosApp(req)) return next();
@@ -68,6 +69,7 @@ app.post('/api/auth/login', async (req, res) => {
     if (!user || !userOps.verifyPassword(user, password)) return res.status(401).json({ error: 'Invalid email or password' });
     if (user.tier === 'suspended') return res.status(403).json({ error: 'Account suspended. Contact support.' });
     await userOps.updateLastLogin(user._id);
+    signupAlerts.appSignIn(userOps, user, inIosApp(req));
     const token = generateToken(user);
     res.cookie('token', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', maxAge: 7*24*60*60*1000 });
     res.json({ success: true, redirect: user.role === 'admin' ? '/admin' : '/tool' });
@@ -83,6 +85,8 @@ app.post('/api/auth/register', async (req, res) => {
     if (existing) return res.status(409).json({ error: 'An account with this email already exists' });
     await userOps.create({ email, password, name, company, role: 'subscriber', tier: 'trial', lookupLimit: 1 });
     const user = await userOps.findByEmail(email);
+    signupAlerts.newSignup(user, inIosApp(req));
+    if (inIosApp(req) && user) await userOps.update(user._id, { firstAppSignInAt: new Date().toISOString() }).catch(() => {});
     const token = generateToken(user);
     res.cookie('token', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', maxAge: 7*24*60*60*1000 });
     res.json({ success: true, redirect: '/tool' });
@@ -98,6 +102,7 @@ app.post('/api/auth/token', async (req, res) => {
     if (!user || !userOps.verifyPassword(user, password)) return res.status(401).json({ error: 'Invalid email or password' });
     if (user.tier === 'suspended') return res.status(403).json({ error: 'Account suspended. Contact support.' });
     await userOps.updateLastLogin(user._id);
+    signupAlerts.appSignIn(userOps, user, true);
     res.json({ token: generateToken(user), user: { name: user.name, email: user.email, company: user.company } });
   } catch (err) { res.status(500).json({ error: 'Login failed' }); }
 });
