@@ -71,7 +71,8 @@ async function nativeScan(property) {
   async (data, bg) => {
     await api(`/properties/${property._id}/rooms`, { method: 'POST', body: { name: data.name, floor: data.floor, scan: result.scan } });
     bg.remove(); toast('Room saved'); render();
-  });
+    window.rtNative.clearSavedScan();
+  }).querySelector('[data-close]')?.addEventListener('click', () => window.rtNative.clearSavedScan());
 }
 
 function saveScannedRooms(property, rooms) {
@@ -92,7 +93,8 @@ function saveScannedRooms(property, rooms) {
       await api(`/properties/${property._id}/rooms`, { method: 'POST', body: { name: data['name' + i], floor: data.floor, scan: rooms[i].scan } });
     }
     bg.remove(); toast(`${rooms.length} rooms saved`); render();
-  });
+    window.rtNative.clearSavedScan();      // rooms are on the server now
+  }).querySelector('[data-close]')?.addEventListener('click', () => window.rtNative.clearSavedScan());
 }
 
 function openAppModal(property) {
