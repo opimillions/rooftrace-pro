@@ -20,6 +20,7 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "isSupported", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "scan", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearSavedScan", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "startMotion", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "motionSample", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stopMotion", returnType: CAPPluginReturnPromise),
@@ -104,6 +105,12 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve()
     }
 
+    /// The web app calls this after the rooms are saved to the server (or discarded).
+    @objc func clearSavedScan(_ call: CAPPluginCall) {
+        ScanStore.clear()
+        call.resolve()
+    }
+
     @objc func isSupported(_ call: CAPPluginCall) {
         call.resolve(["supported": RoomCaptureSession.isSupported])
     }
@@ -162,6 +169,40 @@ enum ScanOutcome {
     case captured([CapturedRoom])
 }
 
+/// Saves the scan to the phone as you go: every finished room, plus the room in progress
+/// every few seconds. If the scanner hangs, crashes or hits "scene exceeded limit", the next
+/// scan picks these rooms back up. Cleared once the web app has saved the rooms.
+enum ScanStore {
+    struct Saved: Codable {
+        var rooms: [CapturedRoom]
+        var partial: CapturedRoom?
+        var updated: Date
+    }
+    private static var url: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("RoomScan", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("in-progress.json")
+    }
+    private static let queue = DispatchQueue(label: "RoomScan.store")
+
+    static func save(rooms: [CapturedRoom], partial: CapturedRoom?) {
+        let snap = Saved(rooms: rooms, partial: partial, updated: Date())
+        queue.async {
+            if let data = try? JSONEncoder().encode(snap) { try? data.write(to: url, options: .atomic) }
+        }
+    }
+    /// Rooms from an unfinished scan (kept for 3 days).
+    static func load() -> Saved? {
+        guard let data = try? Data(contentsOf: url),
+              let s = try? JSONDecoder().decode(Saved.self, from: data),
+              Date().timeIntervalSince(s.updated) < 3 * 24 * 3600,
+              !(s.rooms.isEmpty && (s.partial?.walls.isEmpty ?? true)) else { return nil }
+        return s
+    }
+    static func clear() { queue.async { try? FileManager.default.removeItem(at: url) } }
+}
+
 /// Plain-English text for RoomPlan's errors.
 func friendlyScanError(_ error: Error) -> String {
     if let e = error as? RoomCaptureSession.CaptureError {
@@ -187,6 +228,8 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
     private let arSession = ARSession()
     /// Live counts while scanning (doors incl. open doorways, windows).
     var onLiveCounts: ((Int, Int) -> Void)?
+    /// The room as it stands mid-scan (for the on-device autosave).
+    var onLiveRoom: ((CapturedRoom) -> Void)?
     /// Called with the finished room, plus a warning when the scan ended early but kept what it captured.
     var onResult: ((CapturedRoom, String?) -> Void)?
     var onError: ((Error) -> Void)?
@@ -228,7 +271,10 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
 
     func captureSession(_ session: RoomCaptureSession, didUpdate room: CapturedRoom) {
         let doors = room.doors.count + room.openings.count, windows = room.windows.count
-        DispatchQueue.main.async { [weak self] in self?.onLiveCounts?(doors, windows) }
+        DispatchQueue.main.async { [weak self] in
+            self?.onLiveCounts?(doors, windows)
+            self?.onLiveRoom?(room)
+        }
     }
 
     // Always try to process what was captured, even when the session ended with an error
@@ -257,21 +303,46 @@ final class ScanModel: ObservableObject {
     @Published var finishing = false
     @Published var errorText: String?      // scan failed, nothing usable
     @Published var warningText: String?    // scan ended early, partial room kept
+    @Published var resumedCount = 0        // rooms picked back up from an unfinished scan
+    private var lastAutosave = Date.distantPast
 
     init() {
+        // Pick up an unfinished scan (hang, crash, or "too large") where it left off
+        if let saved = ScanStore.load() {
+            rooms = saved.rooms
+            if let p = saved.partial, !p.walls.isEmpty { rooms.append(p) }
+            resumedCount = rooms.count
+        }
         vc.onResult = { [weak self] room, warning in
-            DispatchQueue.main.async { self?.result = room; self?.warningText = warning; self?.errorText = nil; self?.finishing = false }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.result = room; self.warningText = warning; self.errorText = nil; self.finishing = false
+                ScanStore.save(rooms: self.rooms, partial: room)       // finished room is safe on the phone
+            }
         }
         vc.onError = { [weak self] err in
             DispatchQueue.main.async { self?.errorText = friendlyScanError(err); self?.finishing = false }
         }
         vc.onLiveCounts = { [weak self] d, w in self?.liveDoors = d; self?.liveWindows = w }
+        // Room in progress: autosave every 4 seconds
+        vc.onLiveRoom = { [weak self] room in
+            guard let self, Date().timeIntervalSince(self.lastAutosave) > 4, !room.walls.isEmpty else { return }
+            self.lastAutosave = Date()
+            ScanStore.save(rooms: self.rooms, partial: room)
+        }
+    }
+
+    /// Drop the rooms picked up from the last scan and start fresh.
+    func discardResumed() {
+        rooms.removeAll(); resumedCount = 0
+        ScanStore.clear()
     }
 
     /// Keep this room and start scanning the next one.
     func addNextRoom() {
         guard let r = result else { return }
         rooms.append(r)
+        ScanStore.save(rooms: rooms, partial: nil)
         result = nil; warningText = nil; errorText = nil; finishing = false
         liveDoors = 0; liveWindows = 0
         vc.nextRoom()
@@ -303,7 +374,7 @@ struct RoomScanScreen: View {
             CaptureRepresentable(vc: model.vc).ignoresSafeArea()
             VStack {
                 HStack {
-                    Button(model.rooms.isEmpty ? "Cancel" : "Cancel all") { onFinish(.cancelled) }
+                    Button(model.rooms.isEmpty ? "Cancel" : "Close") { onFinish(.cancelled) }   // saved rooms stay on the phone
                         .buttonStyle(.bordered).tint(.white)
                     Spacer()
                     if model.result != nil {
@@ -336,6 +407,11 @@ struct RoomScanScreen: View {
                         }
                         .buttonStyle(.borderedProminent).tint(gold)
                         .disabled(model.finishing)
+                        // Rooms already saved (e.g. picked up from a scan that hung): finish without another room
+                        if !model.rooms.isEmpty && !model.finishing {
+                            Button { onFinish(.captured(model.rooms)) } label: { Text("Finish (\(model.rooms.count))").bold() }
+                                .buttonStyle(.bordered).tint(.white)
+                        }
                     }
                 }
                 .padding()
@@ -344,6 +420,17 @@ struct RoomScanScreen: View {
                     Label("\(model.liveDoors) doorway\(model.liveDoors == 1 ? "" : "s") · \(model.liveWindows) window\(model.liveWindows == 1 ? "" : "s") detected", systemImage: "checkmark")
                         .font(.footnote.bold()).foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 6)
                         .background(.green.opacity(0.85), in: Capsule())
+                }
+                if model.resumedCount > 0 && model.result == nil {
+                    HStack(spacing: 8) {
+                        Text("Picked up your last scan: \(model.resumedCount) room\(model.resumedCount == 1 ? "" : "s") saved. Keep going.")
+                            .font(.caption.bold()).foregroundStyle(.black)
+                        Button("Start over") { model.discardResumed() }
+                            .font(.caption.bold()).buttonStyle(.bordered).tint(.black)
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(gold.opacity(0.95), in: RoundedRectangle(cornerRadius: 10))
+                    .padding(.horizontal)
                 }
                 if !model.rooms.isEmpty {
                     Text("Room \(model.rooms.count + (model.result == nil ? 1 : 0)) of your home · \(model.rooms.count) saved")

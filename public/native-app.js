@@ -23,6 +23,7 @@
           stopMotion: function () { return Cap.nativePromise('RoomScan', 'stopMotion', {}); },
           walkSupported: function () { return Cap.nativePromise('RoomScan', 'walkSupported', {}); },
           walkRoom: function () { return Cap.nativePromise('RoomScan', 'walkRoom', {}); },
+          clearSavedScan: function () { return Cap.nativePromise('RoomScan', 'clearSavedScan', {}); },
         };
       }
       return (Cap.registerPlugin && Cap.registerPlugin('RoomScan')) || null;
@@ -31,6 +32,11 @@
     isSupported: async function () {
       var p = this.plugin(); if (!p) return false;
       try { return !!(await p.isSupported()).supported; } catch (e) { return false; }
+    },
+    /** Rooms are kept on the phone until saved; call after saving (or discarding) them. Older app builds: no-op. */
+    clearSavedScan: async function () {
+      var p = this.plugin(); if (!p || !p.clearSavedScan) return;
+      try { await p.clearSavedScan(); } catch (e) { /* older app build */ }
     },
     /** Opens the full-screen LiDAR scanner. Resolves { scan, counts } or null when cancelled. */
     scan: async function () {
