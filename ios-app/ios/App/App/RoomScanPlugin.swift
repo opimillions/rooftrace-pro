@@ -9,8 +9,10 @@ import AudioToolbox
 
 /// JS: Capacitor.Plugins.RoomScan
 ///   isSupported() → { supported }
-///   scan()        → { cancelled: true } | { scan: {...RoomPlan export...}, counts: {...} }
-/// The web page then names the room and POSTs it to /api/interior/properties/:id/rooms.
+///   scan()        → { cancelled: true } | { scan, counts, rooms: [{ scan, counts }, …] }
+///                   Whole-home: rooms are scanned one after another in one AR session, so they
+///                   share one coordinate space. `scan`/`counts` = first room (older web pages).
+/// The web page then names each room and POSTs it to /api/interior/properties/:id/rooms.
 @objc(RoomScanPlugin)
 public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "RoomScanPlugin"
@@ -123,21 +125,24 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin {
                         call.resolve(["cancelled": true])
                     case .failed(let message):
                         call.reject(message)
-                    case .captured(let room):
+                    case .captured(let rooms):
                         do {
-                            let payload = RoomExport.payload(from: room)
-                            let data = try JSONEncoder().encode(payload)
-                            let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
-                            call.resolve([
-                                "scan": json,
-                                "counts": [
-                                    "walls": room.walls.count,
-                                    "doors": room.doors.count,
-                                    "windows": room.windows.count,
-                                    "openings": room.openings.count,
-                                    "objects": room.objects.count,
-                                ],
-                            ])
+                            let list: [[String: Any]] = try rooms.map { room in
+                                let data = try JSONEncoder().encode(RoomExport.payload(from: room))
+                                let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+                                return [
+                                    "scan": json,
+                                    "counts": [
+                                        "walls": room.walls.count,
+                                        "doors": room.doors.count,
+                                        "windows": room.windows.count,
+                                        "openings": room.openings.count,
+                                        "objects": room.objects.count,
+                                    ],
+                                ]
+                            }
+                            guard let first = list.first else { call.resolve(["cancelled": true]); return }
+                            call.resolve(["scan": first["scan"]!, "counts": first["counts"]!, "rooms": list])
                         } catch {
                             call.reject("Could not read the scan: \(error.localizedDescription)")
                         }
@@ -154,7 +159,7 @@ public class RoomScanPlugin: CAPPlugin, CAPBridgedPlugin {
 enum ScanOutcome {
     case cancelled
     case failed(String)
-    case captured(CapturedRoom)
+    case captured([CapturedRoom])
 }
 
 /// Plain-English text for RoomPlan's errors.
@@ -178,13 +183,17 @@ func friendlyScanError(_ error: Error) -> String {
 final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate, RoomCaptureSessionDelegate {
     private var captureView: RoomCaptureView!
     private var started = false
+    /// One AR session for the whole home: every room lands in the same coordinate space (iOS 17 MultiRoom).
+    private let arSession = ARSession()
+    /// Live counts while scanning (doors incl. open doorways, windows).
+    var onLiveCounts: ((Int, Int) -> Void)?
     /// Called with the finished room, plus a warning when the scan ended early but kept what it captured.
     var onResult: ((CapturedRoom, String?) -> Void)?
     var onError: ((Error) -> Void)?
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        captureView = RoomCaptureView(frame: view.bounds)
+        captureView = RoomCaptureView(frame: view.bounds, arSession: arSession)
         captureView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         captureView.delegate = self
         captureView.captureSession.delegate = self
@@ -200,15 +209,26 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        captureView.captureSession.stop()
+        captureView.captureSession.stop()          // pauses the AR session too
     }
 
-    func finish() { captureView.captureSession.stop() }
+    /// End this room's scan but keep AR tracking alive, so the next room lines up with this one.
+    func finish() { captureView.captureSession.stop(pauseARSession: false) }
 
-    /// Start a fresh scan in the same screen (after an error).
-    func restart() {
-        captureView.captureSession.stop()
+    /// Scan the next room (same AR session / coordinate space).
+    func nextRoom() {
         captureView.captureSession.run(configuration: RoomCaptureSession.Configuration())
+    }
+
+    /// Start this room over in the same screen (after an error or a bad scan).
+    func restart() {
+        captureView.captureSession.stop(pauseARSession: false)
+        captureView.captureSession.run(configuration: RoomCaptureSession.Configuration())
+    }
+
+    func captureSession(_ session: RoomCaptureSession, didUpdate room: CapturedRoom) {
+        let doors = room.doors.count + room.openings.count, windows = room.windows.count
+        DispatchQueue.main.async { [weak self] in self?.onLiveCounts?(doors, windows) }
     }
 
     // Always try to process what was captured, even when the session ended with an error
@@ -230,6 +250,9 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
 
 final class ScanModel: ObservableObject {
     let vc = RoomCaptureViewController()
+    @Published var rooms: [CapturedRoom] = []     // rooms already accepted in this whole-home scan
+    @Published var liveDoors = 0
+    @Published var liveWindows = 0
     @Published var result: CapturedRoom?
     @Published var finishing = false
     @Published var errorText: String?      // scan failed, nothing usable
@@ -242,10 +265,24 @@ final class ScanModel: ObservableObject {
         vc.onError = { [weak self] err in
             DispatchQueue.main.async { self?.errorText = friendlyScanError(err); self?.finishing = false }
         }
+        vc.onLiveCounts = { [weak self] d, w in self?.liveDoors = d; self?.liveWindows = w }
     }
+
+    /// Keep this room and start scanning the next one.
+    func addNextRoom() {
+        guard let r = result else { return }
+        rooms.append(r)
+        result = nil; warningText = nil; errorText = nil; finishing = false
+        liveDoors = 0; liveWindows = 0
+        vc.nextRoom()
+    }
+
+    /// Every room scanned so far, including the one on screen.
+    var allRooms: [CapturedRoom] { rooms + (result.map { [$0] } ?? []) }
 
     func scanAgain() {
         result = nil; errorText = nil; warningText = nil; finishing = false
+        liveDoors = 0; liveWindows = 0
         vc.restart()
     }
 }
@@ -266,14 +303,18 @@ struct RoomScanScreen: View {
             CaptureRepresentable(vc: model.vc).ignoresSafeArea()
             VStack {
                 HStack {
-                    Button("Cancel") { onFinish(.cancelled) }
+                    Button(model.rooms.isEmpty ? "Cancel" : "Cancel all") { onFinish(.cancelled) }
                         .buttonStyle(.bordered).tint(.white)
                     Spacer()
-                    if let room = model.result {
+                    if model.result != nil {
                         Button { model.scanAgain() } label: { Text("Rescan") }
                             .buttonStyle(.bordered).tint(.white)
-                        Button { onFinish(.captured(room)) } label: {
-                            Label("Use This Scan", systemImage: "checkmark.circle.fill").bold()
+                        Button { model.addNextRoom() } label: {
+                            Label("Next Room", systemImage: "plus")
+                        }
+                        .buttonStyle(.bordered).tint(.white)
+                        Button { onFinish(.captured(model.allRooms)) } label: {
+                            Text(model.allRooms.count > 1 ? "Finish (\(model.allRooms.count))" : "Finish").bold()
                         }
                         .buttonStyle(.borderedProminent).tint(gold)
                     } else if model.errorText != nil {
@@ -282,6 +323,10 @@ struct RoomScanScreen: View {
                             Label("Scan Again", systemImage: "arrow.clockwise").bold()
                         }
                         .buttonStyle(.borderedProminent).tint(gold)
+                        if !model.rooms.isEmpty {
+                            Button { onFinish(.captured(model.rooms)) } label: { Text("Finish (\(model.rooms.count))").bold() }
+                                .buttonStyle(.bordered).tint(.white)
+                        }
                     } else {
                         Button {
                             model.finishing = true
@@ -294,9 +339,20 @@ struct RoomScanScreen: View {
                     }
                 }
                 .padding()
+                // Live badge, like "✓ 7 doorways detected"
+                if model.result == nil && model.errorText == nil && (model.liveDoors + model.liveWindows) > 0 {
+                    Label("\(model.liveDoors) doorway\(model.liveDoors == 1 ? "" : "s") · \(model.liveWindows) window\(model.liveWindows == 1 ? "" : "s") detected", systemImage: "checkmark")
+                        .font(.footnote.bold()).foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(.green.opacity(0.85), in: Capsule())
+                }
+                if !model.rooms.isEmpty {
+                    Text("Room \(model.rooms.count + (model.result == nil ? 1 : 0)) of your home · \(model.rooms.count) saved")
+                        .font(.caption.bold()).foregroundStyle(.white).padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(.black.opacity(0.55), in: Capsule())
+                }
                 Spacer()
                 if let w = model.warningText, model.result != nil {
-                    Text(w + " What was scanned is kept — tap Use This Scan to save it, or Rescan.")
+                    Text(w + " What was scanned is kept — tap Next Room or Finish to keep it, or Rescan.")
                         .font(.footnote).foregroundStyle(.black).multilineTextAlignment(.center).padding(10)
                         .background(gold.opacity(0.95), in: RoundedRectangle(cornerRadius: 10))
                         .padding(.horizontal).padding(.bottom, 30)
@@ -305,12 +361,14 @@ struct RoomScanScreen: View {
                         .background(.red.opacity(0.85), in: RoundedRectangle(cornerRadius: 10))
                         .padding(.bottom, 30)
                 } else if model.result == nil {
-                    Text("Scan ONE room at a time. Point at the walls and walk the room slowly — every corner, door and window — then tap Done.")
+                    Text(model.rooms.isEmpty
+                         ? "Scan one room at a time. Walk the room slowly with the camera on the walls — every corner, door and window — then tap Done."
+                         : "Walk into the next room and scan it the same way, then tap Done. Keep the phone pointed ahead as you walk between rooms.")
                         .font(.footnote).foregroundStyle(.white).multilineTextAlignment(.center).padding(10)
                         .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
                         .padding(.horizontal).padding(.bottom, 30)
                 } else {
-                    Text("Check the model, then tap Use This Scan to name the room and save it.")
+                    Text("Room done. Tap Next Room to scan another room of the house, or Finish to name and save the rooms.")
                         .font(.footnote).foregroundStyle(.white).multilineTextAlignment(.center).padding(10)
                         .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
                         .padding(.horizontal).padding(.bottom, 30)

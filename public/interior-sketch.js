@@ -60,6 +60,8 @@ async function nativeScan(property) {
   try { result = await window.rtNative.scan(); }
   catch (e) { return toast(e.message || 'Scan failed'); }
   if (!result || !result.scan) return; // cancelled
+  // Whole-home scan: several rooms in one session → name them all, save together
+  if (Array.isArray(result.rooms) && result.rooms.length > 1) return saveScannedRooms(property, result.rooms);
   const c = result.counts || {};
   openModal(`<h2>Save Scanned Room</h2>
     <p class="note" style="margin-bottom:10px">Captured ${c.walls || 0} walls, ${c.doors || 0} doors, ${c.windows || 0} windows${c.objects ? `, ${c.objects} items` : ''}.</p>
@@ -69,6 +71,27 @@ async function nativeScan(property) {
   async (data, bg) => {
     await api(`/properties/${property._id}/rooms`, { method: 'POST', body: { name: data.name, floor: data.floor, scan: result.scan } });
     bg.remove(); toast('Room saved'); render();
+  });
+}
+
+function saveScannedRooms(property, rooms) {
+  const tot = rooms.reduce((a, r) => { const c = r.counts || {}; a.d += (c.doors || 0) + (c.openings || 0); a.w += c.windows || 0; return a; }, { d: 0, w: 0 });
+  const rows = rooms.map((r, i) => {
+    const c = r.counts || {};
+    const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    return `<label class="field"><span>Room ${i + 1} <small style="opacity:.7">· ${pl(c.walls || 0, 'wall')}, ${pl((c.doors || 0) + (c.openings || 0), 'door')}, ${pl(c.windows || 0, 'window')}</small></span>
+      <input name="name${i}" required placeholder="Kitchen, Bed 1, Hallway…"></label>`;
+  }).join('');
+  openModal(`<h2>Save ${rooms.length} Scanned Rooms</h2>
+    <p class="note" style="margin-bottom:10px">Whole-home scan: ${rooms.length} rooms, ${tot.d} doorways, ${tot.w} windows. Name each room.</p>
+    ${rows}
+    ${floorSelect(property.floors, property.floors[0])}
+    <div class="btns"><button type="button" class="btn gray" data-close>Discard</button><button type="submit" class="btn green">Save ${rooms.length} Rooms</button></div>`,
+  async (data, bg) => {
+    for (let i = 0; i < rooms.length; i++) {
+      await api(`/properties/${property._id}/rooms`, { method: 'POST', body: { name: data['name' + i], floor: data.floor, scan: rooms[i].scan } });
+    }
+    bg.remove(); toast(`${rooms.length} rooms saved`); render();
   });
 }
 
