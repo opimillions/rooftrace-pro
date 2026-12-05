@@ -23,4 +23,21 @@ router.get('/auto', async (req, res) => {
   }
 });
 
+// POST /api/roof/import-firstmate  { pdfBase64 }  → measurements read from a FirstMate report PDF
+const { parseFirstMate } = require('../lib/firstmate');
+router.post('/import-firstmate', async (req, res) => {
+  try {
+    const b64 = String(req.body?.pdfBase64 || '').replace(/^data:[^,]*,/, '');
+    if (!b64) return res.status(400).json({ error: 'Choose the FirstMate PDF first' });
+    const buf = Buffer.from(b64, 'base64');
+    if (buf.slice(0, 5).toString() !== '%PDF-') return res.status(400).json({ error: 'That file is not a PDF' });
+    const r = await parseFirstMate(buf);
+    console.log(`[import-firstmate] ${req.user.email} ${r.address} → ${r.roofSqft} sq ft, ${r.facets} facets`);
+    res.json(r);
+  } catch (err) {
+    console.error('[import-firstmate]', err.message);
+    res.status(err.status || 422).json({ error: err.message || 'Could not read that report' });
+  }
+});
+
 module.exports = router;

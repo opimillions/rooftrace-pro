@@ -323,6 +323,7 @@
     <!-- Actions -->
     <div class="sidebar-section">
       <div class="action-btns">
+        <button onclick="importFirstMate()" style="background:#fef3c7;color:#78350f;padding:9px;border-radius:7px;border:none;font-size:0.82em;font-weight:800;cursor:pointer">&#128229; Import FirstMate report (PDF)</button>
         <button class="rr-btn" onclick="generateRoofReport()" style="background:linear-gradient(135deg,#f59e0b,#ea580c);color:#111;padding:10px;border-radius:7px;border:none;font-size:0.88em;font-weight:800;cursor:pointer">&#128209; Roof Measurement Report (PDF)</button>
         <button onclick="fillHiddenRoof()" style="background:#78350f;color:#fde68a;padding:9px;border-radius:7px;border:none;font-size:0.82em;font-weight:700;cursor:pointer">&#127795; Fill hidden roof (trees) — assumed</button>
         <button onclick="openRoofXactimate()" style="background:linear-gradient(135deg,#1d4ed8,#7c3aed);color:white;padding:10px;border-radius:7px;border:none;font-size:0.85em;font-weight:800;cursor:pointer">&#128208; Send to Xactimate (underlay + measurements)</button>
@@ -1891,16 +1892,17 @@ function _lbl(key, fallback) {
 }
 
 function computeEstimate() {
-  const slopedTotal = facets.reduce((s,f) => s + (f.slopedSqFt||0), 0);
+  const IMP = window.importedRoof;   // numbers from an imported FirstMate report
+  const slopedTotal = IMP ? IMP.roofSqft : facets.reduce((s,f) => s + (f.slopedSqFt||0), 0);
   const baseSq = slopedTotal / 100;
   const sqWithWaste = baseSq * (1 + estimateState.waste/100);
 
-  const ridgeFt  = totalLayerFt(ridgeLayer);
-  const hipFt    = totalLayerFt(hipLayer);
-  const valleyFt = totalLayerFt(valleyLayer);
-  const dripFt   = totalLayerFt(dripLayer);
-  const eavesFt  = totalLayerFt(eavesLayer);
-  const rakeFt   = totalLayerFt(rakeLayer);
+  const ridgeFt  = IMP ? IMP.lines.ridge  : totalLayerFt(ridgeLayer);
+  const hipFt    = IMP ? IMP.lines.hip    : totalLayerFt(hipLayer);
+  const valleyFt = IMP ? IMP.lines.valley : totalLayerFt(valleyLayer);
+  const dripFt   = IMP ? 0                : totalLayerFt(dripLayer);
+  const eavesFt  = IMP ? IMP.lines.eaves  : totalLayerFt(eavesLayer);
+  const rakeFt   = IMP ? IMP.lines.rake   : totalLayerFt(rakeLayer);
   const ridgeCapLf = ridgeFt + hipFt;
   const dripEdgeLf = dripFt > 0 ? dripFt : (eavesFt + rakeFt);
   const starterLf  = eavesFt > 0 ? eavesFt : dripEdgeLf;
@@ -2484,5 +2486,6 @@ window.addEventListener('load', () => {
 <script src="/roof-report.js?v=1"></script>
 <script src="/lib/polygon-clipping.min.js"></script>
 <script src="/roof-fill.js?v=1"></script>
+<script src="/roof-import.js?v=1"></script>
 </body>
 </html>

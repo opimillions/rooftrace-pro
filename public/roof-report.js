@@ -74,15 +74,25 @@ async function rrJPEG(drawing) {
   } finally { URL.revokeObjectURL(url); }
 }
 
+// Facet list / count, whether traced here or imported from a FirstMate report
+const rrImported = () => window.importedRoof || null;
+function rrFacetList() {
+  const r = rrImported();
+  if (!r) return facets;
+  return r.pitchBreakdown.map(p => ({ label: `${p.pitch} sections`, pitch: p.pitch, slopedSqFt: p.sqft, flatSqFt: p.sqft / (pitchMultipliers[p.pitch] || 1) }));
+}
+const rrFacetCount = () => rrImported() ? (rrImported().facets || rrFacetList().length) : facets.length;
+
 // ── Quantities ───────────────────────────────────────────────────────────────
 function rrData() {
   const m = rxMeasurements();
-  const steep = facets.filter(f => rrRise(f.pitch) > 2), low = facets.filter(f => rrRise(f.pitch) <= 2);
+  const fl = rrFacetList();
+  const steep = fl.filter(f => rrRise(f.pitch) > 2), low = fl.filter(f => rrRise(f.pitch) <= 2);
   const steepSF = steep.reduce((s, f) => s + f.slopedSqFt, 0), lowSF = low.reduce((s, f) => s + f.slopedSqFt, 0);
   const pitchRows = Object.entries(m.byPitch).sort((a, b) => b[1] - a[1])
     .map(([p, sf]) => ({ pitch: p, sf, sq: sf / 100, pct: m.sloped ? sf / m.sloped * 100 : 0 }));
   // Ventilation (attic floor ≈ plan area under the steep-slope roof)
-  const attic = steep.reduce((s, f) => s + f.flatSqFt, 0) || m.flat;
+  const attic = (rrImported() && rrImported().atticSqft) || steep.reduce((s, f) => s + f.flatSqFt, 0) || m.flat;
   const nfva300 = attic * 144 / 300, nfva150 = attic * 144 / 150;
   return { m, steepSF, lowSF, pitchRows, attic, nfva300, nfva150, x: rxExtras() };
 }
@@ -125,7 +135,7 @@ function rrSteepMaterials(d) {
 
 // ── PDF ──────────────────────────────────────────────────────────────────────
 async function generateRoofReport() {
-  if (!facets.length) { alert('Measure or trace the roof first (⚡ Auto, or draw facets).'); return; }
+  if (!rrImported() && !facets.length) { alert('Measure or trace the roof first (⚡ Auto, or draw facets).'); return; }
   const btns = document.querySelectorAll('.rr-btn');
   btns.forEach(b => { b.dataset.l = b.dataset.l || b.innerHTML; b.innerHTML = '⏳ Building report…'; b.disabled = true; });
   try {
@@ -136,7 +146,7 @@ async function generateRoofReport() {
     const insp = document.getElementById('inspectorName')?.value || '';
     const company = document.getElementById('companyName')?.value || '';
     const views = {};
-    for (const v of ['top', 'pitch', 'area', 'lines']) {
+    for (const v of (rrImported() ? [] : ['top', 'pitch', 'area', 'lines'])) {
       const dg = rrDiagram(v);
       views[v] = dg ? { dg, img: await rrJPEG(dg) } : null;
     }
@@ -218,11 +228,19 @@ async function generateRoofReport() {
     doc.setFont(undefined, 'normal'); doc.setFontSize(9); doc.setTextColor(...GREY);
     doc.text([`Report date: ${date}`, claim && `Claim #: ${claim}`, insp && `Inspector: ${insp}`].filter(Boolean).join('     '), M, y);
     doc.setTextColor(0); y += 12;
-    const imgBottom = image('top', M, y, PW - M * 2, 330);
+    let imgBottom;
+    if (rrImported()) {
+      const r = rrImported();
+      doc.setFillColor(254, 243, 199); doc.rect(M, y, PW - M * 2, 46, 'F');
+      doc.setFontSize(9.5); doc.setFont(undefined, 'bold'); doc.text('Measurements imported from a FirstMate roof report', M + 10, y + 18);
+      doc.setFont(undefined, 'normal'); doc.setFontSize(8.5);
+      doc.text(`${r.address} · report date ${r.reportDate || '—'} · footprint ${r.footprintSqft ? fmt(r.footprintSqft, 0) + ' sq ft' : '—'}`, M + 10, y + 33);
+      imgBottom = y + 46;
+    } else imgBottom = image('top', M, y, PW - M * 2, 330);
     y = imgBottom + 16;
     const colW = (PW - M * 2 - 14) / 2;
     const left = box('PROJECT SUMMARY', [
-      ['Total facets', facets.length],
+      ['Total facets', rrFacetCount()],
       ['Predominant pitch', m.predominant],
       ['Roof area', `${fmt(m.sloped, 0)} sq ft`],
       ['Total squares (net)', fmt(m.squares, 2)],
@@ -250,6 +268,8 @@ async function generateRoofReport() {
     }
     doc.setTextColor(0);
 
+    let bottom;
+    if (!rrImported()) {
     // 2 · Top view
     y = header('Top View');
     image('top', M, y, PW - M * 2, PH - y - 80);
@@ -263,7 +283,7 @@ async function generateRoofReport() {
 
     // 3 · Pitch diagram
     y = header('Pitch Diagram');
-    let bottom = image('pitch', M, y, PW - M * 2, 430) + 16;
+    bottom = image('pitch', M, y, PW - M * 2, 430) + 16;
     table(['Pitch', 'Area (SQ)', 'Area (sq ft)', 'Percent'],
       d.pitchRows.map(r => [r.pitch, fmt(r.sq, 2), fmt(r.sf, 0), `${Math.round(r.pct)}%`]), M, bottom, [200, 110, 110, PW - M * 2 - 420]);
 
@@ -271,17 +291,19 @@ async function generateRoofReport() {
     y = header('Area Diagram');
     bottom = image('area', M, y, PW - M * 2, 400) + 16;
     table(['Facet', 'Pitch', 'Plan sq ft', 'Roof sq ft', 'Squares'],
-      facets.map(f => [f.label + (f.assumed ? ' (assumed)' : ''), f.pitch, fmt(f.flatSqFt, 0), fmt(f.slopedSqFt, 0), fmt(f.slopedSqFt / 100, 2)]),
+      rrFacetList().map(f => [f.label + (f.assumed ? ' (assumed)' : ''), f.pitch, fmt(f.flatSqFt, 0), fmt(f.slopedSqFt, 0), fmt(f.slopedSqFt / 100, 2)]),
       M, bottom, [180, 80, 100, 100, PW - M * 2 - 460], { contTitle: 'Area Diagram (continued)' });
 
     // 5 · Line measurements
     y = header('Line Measurements');
     bottom = image('lines', M, y, PW - M * 2, 420) + 16;
     box('LINE DETAILS', [
-      ['Facets', facets.length], ['Squares without waste', fmt(m.squares, 1)], ['Squares with 12% waste', fmt(m.squares * 1.12, 1)],
+      ['Facets', rrFacetCount()], ['Squares without waste', fmt(m.squares, 1)], ['Squares with 12% waste', fmt(m.squares * 1.12, 1)],
       ['Eave', LF(m.eaves)], ['Hip', LF(m.hip)], ['Ridge', LF(m.ridge)], ['Valley', LF(m.valley)], ['Rake', LF(m.rake)],
       ['Ridge + hip (cap)', LF(m.ridge + m.hip)], ['Drip edge', LF(m.drip)],
     ], M, bottom, PW - M * 2);
+
+    }
 
     // 6 · Project summary
     y = header('Project Summary');
@@ -294,7 +316,7 @@ async function generateRoofReport() {
       ['Squares', ...RR_WASTE.map(w => rrCeil(m.squares * (1 + w / 100)))],
     ], M, y, [120, ...RR_WASTE.map(() => ww)]) + 16;
     box('TOTALS', [
-      ['Roof area', `${fmt(m.sloped, 0)} sq ft`], ['Facets', facets.length], ['Predominant pitch', m.predominant],
+      ['Roof area', `${fmt(m.sloped, 0)} sq ft`], ['Facets', rrFacetCount()], ['Predominant pitch', m.predominant],
       ['Ridge', LF(m.ridge)], ['Hip', LF(m.hip)], ['Valley', LF(m.valley)], ['Rake', LF(m.rake)], ['Eave', LF(m.eaves)],
       ...rxExtraRows(),
     ], M, y, PW - M * 2);
@@ -356,9 +378,9 @@ async function generateRoofReport() {
 
     // 10 · Notes
     y = header('Notes');
-    bottom = image('top', M, y, PW - M * 2, 260) + 10;
+    bottom = (rrImported() ? y : image('top', M, y, PW - M * 2, 260)) + 10;
     doc.setFontSize(10); doc.setFont(undefined, 'bold');
-    doc.text(`${fmt(m.squares * 1.12, 2)} SQ (12% waste) · ${m.predominant} · ${facets.length} facets`, PW / 2, bottom + 6, { align: 'center' });
+    doc.text(`${fmt(m.squares * 1.12, 2)} SQ (12% waste) · ${m.predominant} · ${rrFacetCount()} facets`, PW / 2, bottom + 6, { align: 'center' });
     doc.setFont(undefined, 'normal'); doc.setDrawColor(200);
     for (let ly2 = bottom + 34; ly2 < PH - 50; ly2 += 24) doc.line(M, ly2, PW - M, ly2);
 

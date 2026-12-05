@@ -50,7 +50,23 @@ function rxExtraRows(e = rxExtras()) {
 }
 
 // ── Numbers ──────────────────────────────────────────────────────────────────
+// Measurements imported from a FirstMate report (no drawing, numbers only)
+function rxImportedMeasurements(r) {
+  const rows = r.pitchBreakdown.map(p => ({ pitch: p.pitch, sloped: p.sqft, flat: p.sqft / (pitchMultipliers[p.pitch] || 1) }));
+  const byPitch = {}; rows.forEach(x => { byPitch[x.pitch] = (byPitch[x.pitch] || 0) + x.sloped; });
+  const sloped = r.roofSqft, flat = rows.reduce((s, x) => s + x.flat, 0);
+  const L = r.lines;
+  return {
+    sloped, flat, squares: sloped / 100, byPitch, predominant: r.predominantPitch || Object.keys(byPitch)[0] || '—',
+    ridge: L.ridge, hip: L.hip, valley: L.valley, eaves: L.eaves, rake: L.rake,
+    drip: L.eaves + L.rake, perimeter: L.eaves + L.rake,
+    facets: rows.map(x => ({ label: `${x.pitch} sections`, pitch: x.pitch, flat: x.flat, sloped: x.sloped })),
+    imported: r,
+  };
+}
+
 function rxMeasurements() {
+  if (window.importedRoof) return rxImportedMeasurements(window.importedRoof);
   const L = {};
   RX_LINE_TYPES.forEach(t => { L[t.key] = t.layer().getLayers().reduce((s, l) => s + lineLengthFt(l), 0); });
   const sloped = facets.reduce((s, f) => s + f.slopedSqFt, 0);
@@ -266,13 +282,13 @@ function rxSheetPDF(m, underlayDataUrl, drawing) {
 
 // ── The dialog ───────────────────────────────────────────────────────────────
 async function openRoofXactimate() {
-  if (!facets.length && !RX_LINE_TYPES.some(t => t.layer().getLayers().length)) {
+  if (!window.importedRoof && !facets.length && !RX_LINE_TYPES.some(t => t.layer().getLayers().length)) {
     alert('Measure or trace the roof first (⚡ Auto, or draw facets and lines).');
     return;
   }
   const m = rxMeasurements();
   const title = rxAddress();
-  const drawing = rxSVG(title, `Roof plan (top view) · ${m.facets.length} facets · ${fmt(m.squares, 2)} SQ · ${rxDate(document.getElementById('inspectionDate')?.value)}`);
+  const drawing = window.importedRoof ? null : rxSVG(title, `Roof plan (top view) · ${m.facets.length} facets · ${fmt(m.squares, 2)} SQ · ${rxDate(document.getElementById('inspectionDate')?.value)}`);
   let pngBlob = null, pngUrl = '';
   if (drawing) { try { pngBlob = await rxPNG(drawing); pngUrl = URL.createObjectURL(pngBlob); } catch (e) { console.warn(e); } }
 
@@ -290,7 +306,7 @@ async function openRoofXactimate() {
     </div>
     <div style="padding:16px 18px">
       <div style="font-size:0.78em;color:#94a3b8;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">1 · Roof underlay</div>
-      ${pngUrl ? `<img src="${pngUrl}" alt="Roof underlay" style="width:100%;background:#fff;border-radius:8px">` : '<div style="color:#f87171">Could not draw the roof.</div>'}
+      ${pngUrl ? `<img src="${pngUrl}" alt="Roof underlay" style="width:100%;background:#fff;border-radius:8px">` : window.importedRoof ? '<div style="color:#fbbf24;font-size:0.85em">Imported FirstMate numbers have no roof drawing. Use the FirstMate PDF diagram, or trace the roof here, for an underlay.</div>' : '<div style="color:#f87171">Could not draw the roof.</div>'}
       <div style="font-size:0.8em;color:#cbd5e1;margin:10px 0 12px;line-height:1.5">In Xactimate: open the estimate → <b>Sketch</b> → <b>Options</b> → <b>Import</b> → <b>Import Underlay Image</b>, pick this image, then click both ends of the <b>10 ft scale bar</b> and enter 10'. Trace the roof over it.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="rxDlPng" style="${btn};background:#2563eb" ${pngBlob ? '' : 'disabled'}>⬇️ Download underlay (PNG)</button></div>
 
