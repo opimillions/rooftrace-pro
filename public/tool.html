@@ -794,8 +794,9 @@ function applyAutoResult(d) {
   if (bounds.isValid()) map.fitBounds(bounds.pad(0.25));
   const dt = d.imageryDate;
   const when = dt ? ` · imagery ${String(dt.month).padStart(2,'0')}-${String(dt.day).padStart(2,'0')}-${dt.year}` : '';
+  const combined = d.googleSegments && d.googleSegments > d.facets.length ? ` (combined from ${d.googleSegments} pieces)` : '';
   autoToast(d.outlines
-    ? `✅ ${d.facets.length} facets measured${when}. Check the lines — right-click to delete, draw any that are missing.`
+    ? `✅ ${d.facets.length} facets measured${combined}${when}. Check the lines — right-click to delete, draw any that are missing.`
     : `✅ ${d.facets.length} facets measured (area & pitch). Outlines weren't available here — draw ridges, hips and eaves by hand.`, 9000);
   document.getElementById('modeHint').textContent = '⚡ Auto-measured. Review the lines, delete any wrong ones, and draw any that are missing.';
 }
