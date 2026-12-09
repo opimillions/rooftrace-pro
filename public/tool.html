@@ -267,6 +267,7 @@
     <button class="btn-report" onclick="showSummary()" style="background:#16a34a;margin-right:4px" title="Summary">&#128203;<span class="btn-txt"> Summary</span></button>
     <button class="btn-report" onclick="showEstimate()" style="background:#f59e0b;margin-right:4px" title="Estimate">&#128176;<span class="btn-txt"> Estimate</span></button>
     <button class="btn-report" id="btnPdf" onclick="generatePDF()" title="PDF Report">&#128196;<span class="btn-txt"> PDF Report</span></button>
+    <a href="/upgrade" class="btn-report" id="btnUpgrade" style="display:none;background:#f59e0b;color:#111;margin-left:4px;text-decoration:none" title="Upgrade to Pro">&#9889;<span class="btn-txt"> Upgrade</span></a>
     <button class="btn-report btn-admin" id="btnAdmin" onclick="location.href='/admin'" style="display:none;background:#b91c1c;color:white;margin-left:4px" title="Admin">&#128737;<span class="btn-txt"> Admin</span></button>
     <button class="btn-report btn-account" onclick="location.href='/account'" style="background:#334155;margin-left:4px" title="Account">&#128100;<span class="btn-txt"> Account</span></button>
   </header>
@@ -2507,6 +2508,8 @@ window.addEventListener('load', () => {
 fetch('/api/me', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : null).then(d => {
   if (d && d.user && (d.user.role === 'admin' || d.user.tier === 'admin')) {
     const b = document.getElementById('btnAdmin'); if (b) b.style.display = '';
+  } else if (d && d.user && d.user.tier !== 'pro') {
+    const u = document.getElementById('btnUpgrade'); if (u) u.style.display = '';
   }
 }).catch(() => {});
 </script>
