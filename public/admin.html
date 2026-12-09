@@ -39,17 +39,11 @@
   <div class="grid-4" id="statsGrid" style="margin-bottom:28px">
     <div class="stat-card accent"><div class="val" id="totalUsers">-</div><div class="lbl">Total Users</div></div>
     <div class="stat-card accent"><div class="val" id="proUsers">-</div><div class="lbl">Pro Subscribers</div></div>
-    <div class="stat-card accent"><div class="val" id="totalLookups">-</div><div class="lbl">Total Lookups</div></div>
-    <div class="stat-card accent"><div class="val" id="todayLookups">-</div><div class="lbl">Lookups Today</div></div>
+    <div class="stat-card accent"><div class="val" id="freeUsers">-</div><div class="lbl">Free Users</div></div>
+    <div class="stat-card accent"><div class="val" id="clientUsers">-</div><div class="lbl">Client Accounts</div></div>
   </div>
 
   <!-- Tabs -->
-  <div class="tabs">
-    <div class="tab active" onclick="switchTab('users')">Users</div>
-    <div class="tab" onclick="switchTab('lookups')">Recent Lookups</div>
-    <div class="tab" onclick="switchTab('alerts')">Storm Alerts</div>
-  </div>
-
   <!-- Users Tab -->
   <div class="tab-panel active" id="tab-users">
     <div class="action-bar">
@@ -59,36 +53,13 @@
     <div class="card" style="padding:0;overflow:hidden">
       <div style="overflow-x:auto">
         <table id="usersTable">
-          <thead><tr><th>Name</th><th>Email</th><th>Company</th><th>Tier</th><th>Status</th><th>Lookups</th><th>Joined</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Name</th><th>Email</th><th>Company</th><th>Tier</th><th>Status</th><th>Auto-Measures</th><th>Joined</th><th>Actions</th></tr></thead>
           <tbody id="usersBody"></tbody>
         </table>
       </div>
     </div>
   </div>
 
-  <!-- Lookups Tab -->
-  <div class="tab-panel" id="tab-lookups">
-    <div class="card" style="padding:0;overflow:hidden;margin-top:0">
-      <div style="overflow-x:auto">
-        <table id="lookupsTable">
-          <thead><tr><th>Date</th><th>User</th><th>Address</th><th>Events</th><th>Score</th></tr></thead>
-          <tbody id="lookupsBody"></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-
-  <!-- Alerts Tab -->
-  <div class="tab-panel" id="tab-alerts">
-    <div class="card" style="padding:0;overflow:hidden;margin-top:0">
-      <div style="overflow-x:auto">
-        <table>
-          <thead><tr><th>Detected</th><th>Area</th><th>Event</th><th>Hail Size</th><th>Severity</th></tr></thead>
-          <tbody id="alertsBody"><tr><td colspan="5" style="text-align:center;padding:20px;color:var(--muted)">No storm alerts recorded yet</td></tr></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
 </div>
 
 <!-- Add User Modal -->
@@ -103,7 +74,7 @@
     <div class="form-group">
       <label>Account Tier</label>
       <select id="newTier">
-        <option value="trial">Trial (10 free lookups)</option>
+        <option value="trial">Free</option>
         <option value="pro">Pro (unlimited, $9.99/mo)</option>
         <option value="client">Client (First Call client, free)</option>
       </select>
@@ -120,27 +91,6 @@
 let allUsers = [];
 
 
-async function sendPromoEmail(id, email, userId) {
-  const res = await fetch('/api/admin/send-promo', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ userId: userId || id, email })
-  });
-  const data = await res.json();
-  if (data.success) alert('Promo email sent to ' + email);
-  else alert('Error: ' + (data.error || 'Failed'));
-}
-
-async function emailAllTrial() {
-  const trialUsers = allUsers.filter(u => u.tier === 'trial');
-  if (!trialUsers.length) { alert('No trial users found.'); return; }
-  if (!confirm('Send STORM50 promo email to all ' + trialUsers.length + ' trial users?')) return;
-  const res = await fetch('/api/admin/send-promo-all', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }
-  });
-  const data = await res.json();
-  if (data.success) alert('Sent to ' + data.sent + ' trial users.');
-  else alert('Error: ' + (data.error || 'Failed'));
-}
 async function init() {
   const res = await fetch('/api/admin/stats');
   if (!res.ok) return window.location='/dashboard';
@@ -149,34 +99,8 @@ async function init() {
   document.getElementById('totalUsers').textContent = data.users.total;
   document.getElementById('totalUsers').textContent = (data.users||{}).total || 0;
   document.getElementById('proUsers').textContent = (data.users||{}).pro || 0;
-  document.getElementById('totalLookups').textContent = (data.lookups||{}).total || 0;
-  document.getElementById('todayLookups').textContent = (data.lookups||{}).today || 0;
-  // Storm alerts
-  const alertsBody = document.getElementById('alertsBody');
-  if (data.recentAlerts.length > 0) {
-    alertsBody.innerHTML = data.recentAlerts.map(a => `
-      <tr>
-        <td>${new Date(a.detectedAt||a.detected_at).toLocaleString()}</td>
-        <td>\</td>
-        <td>\</td>
-        <td>${a.hail_size ? a.hail_size+'"' : 'Unknown'}</td>
-        <td>${a.severity}</td>
-      </tr>`).join('');
-  }
-
-  // Recent lookups
-  const lookupsBody = document.getElementById('lookupsBody');
-  if (data.recentLookups.length > 0) {
-    lookupsBody.innerHTML = data.recentLookups.map(l => `
-      <tr>
-        <td>${new Date(l.createdAt||l.created_at).toLocaleDateString()}</td>
-        <td>${l.name} <span style="color:var(--muted);font-size:0.82em">${l.email}</span></td>
-        <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${l.address}</td>
-        <td>${l.events_found}</td>
-        <td>${l.impact_score}/100</td>
-      </tr>`).join('');
-  }
-
+  document.getElementById('freeUsers').textContent = (data.users||{}).trial || 0;
+  document.getElementById('clientUsers').textContent = (data.users||{}).client || 0;
   loadUsers();
 }
 
@@ -211,7 +135,6 @@ function renderUsers() {
         <select class="tier-select" onchange="changeTier('${id}', this.value)" ${isAdmin?'disabled':''}>
           ${tiers.map(t=>`<option value="${t}" ${t===tier?'selected':''}>${t.charAt(0).toUpperCase()+t.slice(1)}</option>`).join('')}
         </select>
-        ${!isAdmin&&tier==='trial'?`<div>${u.promoSentAt ? `<div style="font-size:0.72em;color:#16a34a;font-weight:600;margin-bottom:3px;padding:3px 6px;background:#f0fdf4;border-radius:4px">&#10003; Sent ${new Date(u.promoSentAt).toLocaleDateString('en-US',{month:'2-digit',day:'2-digit'})}</div>` : ''}<button class="btn btn-sm" style="background:#0891b2;color:white;margin-bottom:4px;width:100%" onclick="sendPromoEmail('${id}','${u.email}','${id}')">Send STORM50</button></div>`:''}
         ${!isAdmin?`<button class="btn btn-sm btn-danger" style="margin-left:6px" onclick="deleteUser('${id}','${u.email}')">Delete</button>`:''}
       </td>
     </tr>`;
@@ -263,11 +186,6 @@ async function addUser() {
   else { errEl.textContent=data.error; errEl.style.display='block'; }
 }
 
-function switchTab(name) {
-  document.querySelectorAll('.tab').forEach((t,i) => t.classList.toggle('active', ['users','lookups','alerts'][i]===name));
-  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-  document.getElementById('tab-'+name).classList.add('active');
-}
 
 async function logout() {
   await fetch('/api/auth/logout',{method:'POST'});
