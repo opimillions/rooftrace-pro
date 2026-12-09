@@ -33,6 +33,8 @@
     <h2>Your account</h2>
     <div class="row"><span>Email</span><b id="email">…</b></div>
     <div class="row"><span>Plan</span><b id="plan">…</b></div>
+    <div class="row" id="usageRow" style="display:none"><span>Auto-Measures this month</span><b id="usage">…</b></div>
+    <a href="/upgrade" id="upgradeLink" class="btn-wide" style="display:none;text-align:center;text-decoration:none;background:#f59e0b;color:#111;font-weight:800;box-sizing:border-box">⚡ Upgrade to Pro — $9.99/month</a>
     <button class="btn-wide btn-plain" onclick="location.href='/tool'">Back to RoofTrace Pro</button>
     <button class="btn-wide btn-dark" onclick="signOut()">Sign out</button>
   </div>
@@ -58,6 +60,11 @@
   document.getElementById('email').textContent = user.email;
   const tiers = { pro: 'Pro', trial: 'Free trial', admin: 'Admin' };
   document.getElementById('plan').textContent = tiers[user.tier] || user.tier || '—';
+  if (user.lookupLimit > 0) {
+    document.getElementById('usage').textContent = `${user.lookupsThisMonth || 0} of ${user.lookupLimit} free`;
+    document.getElementById('usageRow').style.display = '';
+  }
+  if (user.tier !== 'pro' && user.tier !== 'admin' && user.role !== 'admin') document.getElementById('upgradeLink').style.display = 'block';
 })();
 async function signOut() {
   await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });

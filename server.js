@@ -141,8 +141,8 @@ app.post('/api/auth/reset-password', async (req, res) => {
 app.get('/tool', requireAuth, (req, res) => {
   // Admins always have access
   if (req.user.role === 'admin') return res.sendFile(path.join(__dirname, 'public', 'tool.html'));
-  // Check subscription for regular users
-  if (!userOps.canLookup(req.user)) return res.redirect('/upgrade?reason=limit');
+  // Hand tracing is always open; only Auto-Measure counts toward the monthly limit
+  if (req.user.tier === 'suspended') return res.redirect('/upgrade?reason=limit');
   res.sendFile(path.join(__dirname, 'public', 'tool.html'));
 });
 
