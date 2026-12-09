@@ -1736,6 +1736,33 @@ function autoCompleteFacets(silent) {
     }
   });
 
+  // Only replace facets this function made from lines earlier. Facets from
+  // Auto-Measure, Fill hidden roof, the footprint and hand-drawn facets stay put.
+  for (let i = facets.length - 1; i >= 0; i--) {
+    if (facets[i].fromLines) { facetLayer.removeLayer(facets[i].layer); facets.splice(i, 1); }
+  }
+  const kept = facets.map(f => {
+    try {
+      const lls = f.layer.getLatLngs()[0];
+      return turf.polygon([[...lls.map(ll => [ll.lng, ll.lat]), [lls[0].lng, lls[0].lat]]]);
+    } catch (e) { return null; }
+  }).filter(Boolean);
+  // Share of a loop already covered by kept facets (sampled on a grid inside it).
+  const coveredShare = ring => {
+    if (!kept.length) return 0;
+    const poly = turf.polygon([ring]);
+    const [minX, minY, maxX, maxY] = turf.bbox(poly);
+    let inside = 0, covered = 0;
+    for (let ix = 1; ix < 12; ix++) for (let iy = 1; iy < 12; iy++) {
+      const pt = turf.point([minX + (maxX - minX) * ix / 12, minY + (maxY - minY) * iy / 12]);
+      if (!turf.booleanPointInPolygon(pt, poly)) continue;
+      inside++;
+      if (kept.some(k => turf.booleanPointInPolygon(pt, k))) covered++;
+    }
+    return inside ? covered / inside : 0;
+  };
+
+  let alreadyCovered = 0;
   // Each graph edge should be covered by exactly 1 or 2 faces
   // Use greedy set cover: pick cycles that cover new edges
   const coveredEdges = new Set();
@@ -1744,6 +1771,9 @@ function autoCompleteFacets(silent) {
   // Sort scored by area desc (already done), then greedily accept
   for (let ci = 0; ci < scored.length; ci++) {
     const c = scored[ci];
+    // Skip loops that sit on roof that already has facets (Auto-Measure, hand-drawn, etc.)
+    const cPts = c.vids.map(i => verts[i]);
+    if (coveredShare([...cPts.map(p => [p.lng, p.lat]), [cPts[0].lng, cPts[0].lat]]) > 0.5) { alreadyCovered++; continue; }
     // Count how many NEW (uncovered) edges this cycle covers
     let newEdges = 0;
     for (let i = 0; i < c.vids.length; i++) {
@@ -1767,10 +1797,6 @@ function autoCompleteFacets(silent) {
   console.log('[AutoComplete] accepted after greedy cover:', accepted.length, 'covering', coveredEdges.size, 'of', allEdges.size, 'edges');
   console.log('[AutoComplete] debug: scored=' + scored.length + ' accepted=' + accepted.length + ' cycles=' + cycles.length + ' verts=' + verts.length);
 
-  // Clear existing auto-detected facets before redrawing
-  facets.forEach(f => facetLayer.removeLayer(f.layer));
-  facets.length = 0;
-
   let added = 0;
   for (const { vids, areaSqFt } of accepted) {
     const poly = vids.map(i => verts[i]);
@@ -1779,11 +1805,14 @@ function autoCompleteFacets(silent) {
     });
     facetLayer.addLayer(leafPoly);
     addFacet(leafPoly);
+    facets[facets.length - 1].fromLines = true;
     added++;
   }
 
   if (!silent) {
-    if (added === 0) {
+    if (added === 0 && alreadyCovered) {
+      document.getElementById('modeHint').textContent = '✅ Those lines are inside facets you already have, so nothing new to add.';
+    } else if (added === 0) {
       document.getElementById('modeHint').textContent = '⚠️ No valid facets detected. Check browser console (F12) for details.';
     } else {
       document.getElementById('modeHint').textContent = '✅ Auto-detected ' + added + ' facet(s)! Adjust pitch values in the sidebar.';
