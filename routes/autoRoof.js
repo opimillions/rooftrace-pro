@@ -3,6 +3,7 @@
  */
 const express = require('express');
 const { requireAuth } = require('../auth');
+const { userOps, lookupOps } = require('../db');
 const { autoMeasure } = require('../lib/autoRoof');
 
 const router = express.Router();
@@ -13,8 +14,28 @@ router.get('/auto', async (req, res) => {
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
     return res.status(400).json({ error: 'Pick a spot on a roof first' });
   }
+  // One lookup = one Auto-Measure of a new address. Re-running the same spot within 30 days is free;
+  // hand tracing, reports and estimates never count. Admin and Pro accounts are unlimited.
+  const u = req.user, unlimited = u.role === 'admin' || u.lookupLimit === -1;
+  let repeat = false;
+  if (!unlimited) {
+    if (u.tier === 'suspended') return res.status(402).json({ error: 'This account is paused. Contact support to turn it back on.', upgrade: true });
+    repeat = await lookupOps.recentAuto(u._id, lat, lng);
+    if (!repeat && !userOps.canLookup(u)) {
+      const inApp = /RoofTraceProApp\//.test(req.get('user-agent') || '');
+      return res.status(402).json({ upgrade: true, error: inApp
+        ? `You've used your ${u.lookupLimit} Auto-Measures for this month. Your plan is managed in your RoofTrace Pro account. You can still trace roofs by hand.`
+        : `You've used your ${u.lookupLimit} free Auto-Measures for this month. Upgrade to Pro ($9.99/mo) for unlimited, or trace this roof by hand.` });
+    }
+  }
   try {
     const result = await autoMeasure(lat, lng, process.env.GOOGLE_SOLAR_API_KEY);
+    if (!unlimited && !repeat && result.facets.length) {
+      await userOps.incrementLookups(u._id);
+      await lookupOps.createAuto({ userId: u._id, lat, lon: lng, facets: result.facets.length,
+        sqft: result.facets.reduce((s, f) => s + (f.slopedSqFt || 0), 0) });
+      result.lookups = { used: (u.lookupsThisMonth || 0) + 1, limit: u.lookupLimit };
+    } else if (!unlimited) result.lookups = { used: u.lookupsThisMonth || 0, limit: u.lookupLimit, repeat: true };
     console.log(`[auto-measure] ${req.user.email} ${lat.toFixed(5)},${lng.toFixed(5)} → ${result.facets.length} facets${result.outlines ? '' : ' (no outlines)'}`);
     res.json(result);
   } catch (err) {

@@ -751,6 +751,11 @@ async function runAutoMeasure(lat, lng, opts = {}) {
     if (!r.ok) throw Object.assign(new Error(d.error || 'Auto-measure failed'), { status: r.status });
     toast.remove(); toast = null;
     applyAutoResult(d);
+    if (d.lookups && d.lookups.limit > 0) {
+      const left = Math.max(0, d.lookups.limit - d.lookups.used);
+      setTimeout(() => autoToast(d.lookups.repeat ? `Re-measure of the same address: free (${left} Auto-Measures left this month).`
+        : `${left} of ${d.lookups.limit} free Auto-Measures left this month.`, 6000), 9500);
+    }
     checkAutoCoverage(lat, lng);   // warn when trees hide part of the roof
     return true;
   } catch (err) {

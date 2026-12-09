@@ -64,9 +64,9 @@ function requireActiveSubscription(req, res, next) {
   if (!userOps.canLookup(user)) {
     const inApp = /RoofTraceProApp\//.test(req.get ? (req.get('user-agent') || '') : '');
     const msg = inApp
-      ? (user.tier === 'trial' ? 'Your free report has been used. Your plan is managed in your RoofTrace Pro account.' : 'Your plan is managed in your RoofTrace Pro account.')
+      ? (user.tier === 'trial' ? 'Your free Auto-Measures for this month are used. Your plan is managed in your RoofTrace Pro account.' : 'Your plan is managed in your RoofTrace Pro account.')
       : user.tier === 'trial'
-        ? 'Your 1 free report has been used. Upgrade to Pro for unlimited lookups ($99/mo).'
+        ? 'Your free Auto-Measures for this month are used. Upgrade to Pro for unlimited ($9.99/mo).'
         : 'Subscription required.';
     if (req.path.startsWith('/api/')) return res.status(402).json({ error: msg, upgrade: true });
     return res.redirect('/upgrade');

@@ -134,6 +134,17 @@ const userOps = {
 
 // ── Lookup Operations ─────────────────────────────────────────────────────────
 const lookupOps = {
+  /** Was this spot auto-measured by this user in the last `days` days? (re-runs are free) */
+  async recentAuto(userId, lat, lon, days = 30) {
+    const since = new Date(Date.now() - days * 864e5).toISOString();
+    const near = await lookups.find({ userId, kind: 'auto', createdAt: { $gte: since },
+      lat: { $gte: lat - 0.0002, $lte: lat + 0.0002 }, lon: { $gte: lon - 0.0002, $lte: lon + 0.0002 } });
+    return near.length > 0;
+  },
+  async createAuto({ userId, lat, lon, facets, sqft }) {
+    return lookups.insert({ userId, kind: 'auto', lat, lon, address: `${lat.toFixed(5)}, ${lon.toFixed(5)}`,
+      facets: facets || 0, sqft: Math.round(sqft || 0), createdAt: new Date().toISOString() });
+  },
   async create(data) {
     return lookups.insert({
       userId: data.userId,
