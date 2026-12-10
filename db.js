@@ -221,9 +221,9 @@ const propertyOps = {
   },
   async listForUser(userId) {
     const list = await properties.find({ userId }).sort({ updatedAt: -1 });
-    return Promise.all(list.map(async p => {
+    return Promise.all(list.map(async ({ roof, ...p }) => {   // the full roof drawing stays out of the list
       const rs = await rooms.find({ propertyId: p._id });
-      return { ...p, roomCount: rs.length, floorSF: rs.reduce((s, r) => s + (r.metrics?.floorSF || 0), 0) };
+      return { ...p, hasRoof: !!roof, roomCount: rs.length, floorSF: rs.reduce((s, r) => s + (r.metrics?.floorSF || 0), 0) };
     }));
   },
   async get(userId, id) {
@@ -238,6 +238,12 @@ const propertyOps = {
   },
   async touch(id) {
     return properties.update({ _id: id }, { $set: { updatedAt: now() } });
+  },
+  // Saved roof drawing (facets, lines, fences, report fields) + a small summary for lists.
+  async setRoof(userId, id, roof, roofSummary) {
+    const t = now();
+    await properties.update({ _id: id, userId }, { $set: { roof, roofSummary: { ...roofSummary, savedAt: t }, updatedAt: t } });
+    return { savedAt: t };
   },
   async remove(userId, id) {
     const n = await properties.remove({ _id: id, userId });

@@ -148,6 +148,7 @@ app.get('/tool', requireAuth, (req, res) => {
 
 // ── Interior (LiDAR room scans) ───────────────────────────────────────────────
 app.get('/interior', requireAuth, (req, res) => res.sendFile(path.join(__dirname, 'public', 'interior.html')));
+app.get('/projects', requireAuth, (req, res) => res.sendFile(path.join(__dirname, 'public', 'interior.html')));
 app.use('/api/interior', require('./routes/interior'));
 
 // ── Pricing (area price sheets, contractor pricing, local pricing requests) ───

@@ -263,6 +263,7 @@
       <input type="text" id="companyName" placeholder="Company" style="max-width:150px">
       <input type="date" id="inspectionDate" style="max-width:140px">
     </div>
+    <button class="btn-report" onclick="openProjects()" style="background:#0f766e;color:white;margin-right:4px" title="All projects">&#128193;<span class="btn-txt"> Projects</span></button>
     <button class="btn-report" onclick="openInterior()" style="background:#7c3aed;color:white;margin-right:4px" title="Interior rooms (LiDAR)">&#128208;<span class="btn-txt"> Interior</span></button>
     <button class="btn-report" onclick="showSummary()" style="background:#16a34a;margin-right:4px" title="Summary">&#128203;<span class="btn-txt"> Summary</span></button>
     <button class="btn-report" onclick="showEstimate()" style="background:#f59e0b;margin-right:4px" title="Estimate">&#128176;<span class="btn-txt"> Estimate</span></button>
@@ -2532,6 +2533,7 @@ window.addEventListener('load', () => {
 <script src="/lib/polygon-clipping.min.js"></script>
 <script src="/roof-fill.js?v=1"></script>
 <script src="/roof-import.js?v=1"></script>
+<script src="/roof-save.js?v=1"></script>
 <script>
 // Admin button for admin accounts only
 fetch('/api/me', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : null).then(d => {
