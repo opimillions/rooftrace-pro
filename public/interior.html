@@ -152,11 +152,22 @@
   }
 </style>
 <script src="/native-app.js?v=5"></script>
+<style>
+  .proj-stats { display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:5px; font-size:.82em; color:#cbd5e1; }
+  .proj-open { display:flex; flex-direction:column; gap:6px; }
+  .proj-open .mini { background:#1e3a5f; color:#93c5fd; border-radius:7px; padding:5px 12px; font-size:.8em; font-weight:700; text-decoration:none; text-align:center; }
+  .roof-card { display:flex; align-items:center; gap:12px; cursor:pointer; margin-bottom:12px; padding:14px 16px; }
+  .roof-card .grow { flex:1; min-width:0; }
+  .roof-card .k { font-size:.72em; letter-spacing:.08em; color:#94a3b8; font-weight:800; }
+  .roof-card .n { font-size:1.15em; font-weight:800; margin:2px 0; }
+  .roof-card .s { font-size:.82em; color:#94a3b8; }
+</style>
 </head>
 <body>
 <header class="header">
-  <div class="logo"><img src="/logo-icon.svg" style="height:26px" alt=""><div>Roof<span>Trace</span> Pro <small>Interior</small></div></div>
+  <div class="logo"><img src="/logo-icon.svg" style="height:26px" alt=""><div>Roof<span>Trace</span> Pro <small>Projects</small></div></div>
   <div class="spacer"></div>
+  <a class="hbtn" href="/projects" title="Projects">&#128193;<span class="lbl"> Projects</span></a>
   <a class="hbtn" href="/tool" title="Roof Tool">&#127968;<span class="lbl"> Roof Tool</span></a>
   <a class="hbtn" href="/account" title="Account">&#128100;<span class="lbl"> Account</span></a>
 </header>
@@ -385,6 +396,7 @@ function manualRoomModal(property) {
 }
 
 /* ───────────────── views ───────────────── */
+const mdy = d => { const t = new Date(d); return isNaN(t) ? '' : `${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}-${t.getFullYear()}`; };
 async function viewList() {
   const list = await api('/properties');
   const params = new URLSearchParams(location.search);
@@ -396,15 +408,23 @@ async function viewList() {
     setTimeout(() => newPropertyModal(addr), 0);
   }
   $app.innerHTML = `
-    <h1>Interior Measurements</h1>
-    <p class="sub">LiDAR room scans and room-by-room square footage for each property.</p>
-    <div class="btns"><button class="btn" onclick="newPropertyModal()">+ New Property</button></div>
-    <div class="card">${list.length ? list.map(p => `
-      <div class="row" onclick="go('#/p/${p._id}')">
+    <h1>Projects</h1>
+    <p class="sub">One file per property: the roof measurement and interior rooms together.</p>
+    <div class="btns"><button class="btn" onclick="newPropertyModal()">+ New Project</button><a class="btn gray" href="/tool" style="text-align:center;text-decoration:none">&#127968; Measure a Roof</a></div>
+    <div class="card">${list.length ? list.map(p => {
+      const rs = p.roofSummary;
+      return `<div class="row proj-row" onclick="go('#/p/${p._id}')">
         <div class="grow"><div class="t">${esc(p.address)}</div>
-          <div class="s">${p.claimNumber ? 'Claim ' + esc(p.claimNumber) + ' · ' : ''}${p.roomCount} room${p.roomCount === 1 ? '' : 's'} · updated ${new Date(p.updatedAt).toLocaleDateString()}</div></div>
-        <div class="v">${n1(p.floorSF)} ft²</div><div class="chev">&#8250;</div>
-      </div>`).join('') : `<div class="empty"><div class="big">&#127968;</div>No properties yet. Add one to start measuring rooms.</div>`}
+          <div class="s">${p.claimNumber ? 'Claim ' + esc(p.claimNumber) + ' · ' : ''}updated ${mdy(p.updatedAt)}</div>
+          <div class="proj-stats">
+            <span title="Roof">&#127968; ${p.hasRoof && rs ? `${Math.round(rs.slopedSqFt).toLocaleString()} sq ft · ${Number(rs.squares).toFixed(1)} SQ` : 'No roof yet'}</span>
+            <span title="Interior">&#128208; ${p.roomCount ? `${n1(p.floorSF)} ft² · ${p.roomCount} room${p.roomCount === 1 ? '' : 's'}` : 'No rooms yet'}</span>
+          </div></div>
+        <div class="proj-open">
+          <a class="mini" href="/tool?property=${p._id}" onclick="event.stopPropagation()">Roof</a>
+          <a class="mini" href="#/p/${p._id}" onclick="event.stopPropagation()">Interior</a>
+        </div>
+      </div>`; }).join('') : `<div class="empty"><div class="big">&#127968;</div>No projects yet. Measure a roof or add a property to start one.</div>`}
     </div>`;
 }
 
@@ -421,7 +441,7 @@ async function viewProperty(id, report = false) {
       <div><div class="k">Baseboard</div><div class="n">${n1(t.baseboardLF)} LF</div></div>
     </div>`;
   const head = `
-    <div class="crumb"><button onclick="go('#/')">&#8249; Properties</button></div>
+    <div class="crumb"><button onclick="go('#/')">&#8249; Projects</button></div>
     <h1>${esc(p.address)}</h1>
     <p class="sub">${[p.claimNumber && 'Claim ' + esc(p.claimNumber), p.insuredName && esc(p.insuredName)].filter(Boolean).join(' · ') || '&nbsp;'}</p>`;
 
@@ -440,7 +460,14 @@ async function viewProperty(id, report = false) {
     return;
   }
 
+  const rs = p.roofSummary;
   $app.innerHTML = head + `
+    <div class="card roof-card" onclick="location.href='/tool?property=${p._id}'">
+      <div class="grow"><div class="k">ROOF</div>
+        <div class="n">${p.roof && rs ? `${Math.round(rs.slopedSqFt).toLocaleString()} sq ft · ${Number(rs.squares).toFixed(2)} SQ` : 'Not measured yet'}</div>
+        <div class="s">${p.roof && rs ? `${rs.facets} facets${rs.pitch ? ' · mostly ' + esc(rs.pitch) : ''} · saved ${mdy(rs.savedAt)}` : 'Tap to measure the roof for this address'}</div></div>
+      <span class="btn" style="flex:0 0 auto">&#127968; ${p.roof ? 'Open Roof' : 'Measure Roof'}</span>
+    </div>
     <div class="btns">
       <button class="btn green" onclick="scanModal(current)">&#128241; Scan Room (LiDAR)</button>
       <button class="btn gray" onclick="go('#/p/${p._id}/sketch')">&#9999;&#65039; Sketch Room</button>

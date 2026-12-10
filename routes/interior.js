@@ -72,6 +72,18 @@ router.patch('/properties/:id', wrap(async (req, res) => {
   res.json(await propertyOps.update(req.user._id, p._id, patch));
 }));
 
+// Roof drawing for this property (autosaved by the roof tool).
+router.put('/properties/:id/roof', wrap(async (req, res) => {
+  const p = await loadProperty(req, res); if (!p) return;
+  const roof = req.body && req.body.roof;
+  if (!roof || typeof roof !== 'object' || !Array.isArray(roof.facets)) return res.status(400).json({ error: 'Missing roof data' });
+  if (JSON.stringify(roof).length > 3_000_000) return res.status(413).json({ error: 'Roof drawing is too large to save' });
+  const s = req.body.summary || {};
+  const num = v => (Number.isFinite(+v) ? Math.round(+v * 100) / 100 : 0);
+  const summary = { slopedSqFt: num(s.slopedSqFt), squares: num(s.squares), facets: num(s.facets), pitch: clean(s.pitch, 10) };
+  res.json(await propertyOps.setRoof(req.user._id, p._id, roof, summary));
+}));
+
 router.delete('/properties/:id', wrap(async (req, res) => {
   const n = await propertyOps.remove(req.user._id, req.params.id);
   if (!n) return res.status(404).json({ error: 'Property not found' });
