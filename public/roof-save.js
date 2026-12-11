@@ -93,6 +93,7 @@
     const hit = list.find(p => sameAddress(p.address, addr));
     const p = hit || await api(API, { method: 'POST', body: JSON.stringify({ address: addr, claimNumber: val('claimNumber') }) });
     propertyId = p._id; propertyAddress = p.address;
+    if (window.rtRememberProject) window.rtRememberProject(propertyId);
     const u = new URL(location.href); u.searchParams.set('property', propertyId); history.replaceState(null, '', u);
     return propertyId;
   }

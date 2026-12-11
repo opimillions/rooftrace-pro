@@ -120,8 +120,9 @@
         --safe-t: env(safe-area-inset-top, 0px);
         --safe-b: env(safe-area-inset-bottom, 0px);
         --hdr: calc(54px + var(--safe-t));
-        --tb: 54px;
-        --sb: calc(44px + var(--safe-b));
+        --tb: 90px;                                         /* draw tools: two rows */
+        --tabh: calc(52px + var(--safe-b));                 /* bottom tab bar */
+        --sb: calc(40px + var(--tabh));                     /* stats strip + tab bar */
       }
       html, body { position: fixed; inset: 0; width: 100%; overflow: hidden; overscroll-behavior: none; touch-action: manipulation; }
       .app { display: block; height: 100%; position: relative; overflow: hidden; }
@@ -132,6 +133,9 @@
         height: var(--hdr); padding: var(--safe-t) 8px 0; gap: 6px; flex-wrap: nowrap;
       }
       .header .logo, .header .claim-fields, .header .btn-report.btn-account { display: none; }
+      /* Projects, Interior and Account live in the tab bar; Summary/Estimate/PDF in the Report menu */
+      .header .btn-report:not(#btnReportMenu) { display: none !important; }
+      .header #btnReportMenu { display: flex !important; flex: 0 0 auto !important; width: auto !important; padding: 0 12px !important; gap: 5px; font-weight: 800; font-size: .86em !important; background: #f59e0b; color: #111; }
       #mobileHeaderSearch { display: flex !important; flex: 1 1 auto; min-width: 0; gap: 6px; align-items: center; }
       #mobileHeaderSearch input { flex: 1; min-width: 0; height: 38px; padding: 0 10px !important; font-size: 16px; border-radius: 9px !important; background: #0f172a; border: 1.5px solid #2563eb; color: white; }
       #mobileHeaderSearch button { height: 38px; padding: 0 12px !important; border-radius: 9px !important; flex-shrink: 0; }
@@ -152,24 +156,24 @@
 
       /* Draw toolbar: one row, swipe sideways for more */
       #mobileToolbar {
-        display: flex; position: fixed; left: 0; right: 0; bottom: var(--sb); z-index: 600;
-        height: var(--tb); align-items: center; gap: 6px; padding: 0 8px;
+        display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); align-content: center;
+        position: fixed; left: 0; right: 0; bottom: var(--sb); z-index: 600;
+        height: var(--tb); gap: 6px; padding: 6px 8px;
         background: #0f172a; border-top: 1px solid #2563eb;
-        overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none;
       }
       #mobileToolbar::-webkit-scrollbar { display: none; }
       #mobileToolbar .mtb-btn {
-        flex: 0 0 auto; min-width: 58px; height: 38px; padding: 0 12px;
+        min-width: 0; width: 100%; height: 36px; padding: 0 2px;
         border-radius: 9px; border: 2px solid; background: transparent; color: white;
         font-size: 0.8em; font-weight: 700; white-space: nowrap; cursor: pointer;
       }
-      #mobileToolbar .mtb-btn.icon { min-width: 42px; padding: 0; font-size: 1em; }
-      #mobileToolbar .mtb-sep { flex: 0 0 1px; height: 26px; background: #334155; }
+      #mobileToolbar .mtb-btn.icon { padding: 0; font-size: 1em; }
+      #mobileToolbar .mtb-sep { display: none; }
 
       /* Stats strip at the very bottom (clears the iPhone home bar) */
       .bottom-bar {
-        position: fixed; left: 0; right: 0; bottom: 0; z-index: 500;
-        height: var(--sb); padding: 0 4px var(--safe-b); align-items: center;
+        position: fixed; left: 0; right: 0; bottom: var(--tabh); z-index: 500;
+        height: 40px; padding: 0 4px; align-items: center;
         overflow-x: auto; overflow-y: hidden; scrollbar-width: none; border-top: 1px solid #334155;
       }
       .bottom-bar::-webkit-scrollbar { display: none; }
@@ -195,11 +199,11 @@
       /* Tools button: bottom-right of the map */
       #mobileDrawerBtn {
         display: flex; position: fixed; right: 12px; bottom: calc(var(--tb) + var(--sb) + 12px); z-index: 700;
-        width: 48px; height: 48px; border: none; border-radius: 50%;
-        background: #2563eb; color: white; font-size: 1.25em;
+        width: auto; height: 42px; padding: 0 16px; gap: 6px; border: none; border-radius: 21px;
+        background: #2563eb; color: white; font: 800 14px -apple-system, system-ui, Arial, sans-serif;
         align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,0.45); cursor: pointer;
       }
-      .leaflet-bottom.leaflet-right { margin-right: 66px; } /* keep attribution clear of the Tools button */
+      .leaflet-bottom.leaflet-right { margin-right: 110px; } /* keep attribution clear of the More button */
       .mobile-claim-fields { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; }
       .mobile-claim-fields input { max-width: none !important; width: 100%; min-width: 0; background: #0f172a; border: 1px solid #334155; color: white; padding: 9px 10px; border-radius: 7px; font-size: 16px; }
       .mobile-claim-fields input::placeholder { color: #64748b; }
@@ -237,7 +241,7 @@
     .fence-note { color:#94a3b8; font-size:.8em; line-height:1.45; margin:0 0 12px; }
     .fence-toast { position:fixed; left:50%; top:110px; transform:translateX(-50%); background:#0f172a; border:1px solid #ec4899; color:white; padding:9px 14px; border-radius:9px; z-index:1200; font:600 13px Arial,sans-serif; }
     @media (max-width: 768px) {
-      #fencePanel { left:8px; right:68px; width:auto; bottom:calc(54px + 44px + env(safe-area-inset-bottom, 0px) + 8px); padding:8px 10px; }
+      #fencePanel { left:8px; right:8px; width:auto; bottom:calc(90px + 40px + 52px + env(safe-area-inset-bottom, 0px) + 8px); padding:8px 10px; }
     }
     /* Hide mobile-only elements on desktop */
     #mobileDrawerBtn { display: none; }
@@ -263,6 +267,7 @@
       <input type="text" id="companyName" placeholder="Company" style="max-width:150px">
       <input type="date" id="inspectionDate" style="max-width:140px">
     </div>
+    <button class="btn-report" id="btnReportMenu" onclick="openReportSheet()" style="display:none" title="Reports">&#128196; Report</button>
     <button class="btn-report" onclick="openProjects()" style="background:#0f766e;color:white;margin-right:4px" title="All projects">&#128193;<span class="btn-txt"> Projects</span></button>
     <button class="btn-report" onclick="openInterior()" style="background:#7c3aed;color:white;margin-right:4px" title="Interior rooms (LiDAR)">&#128208;<span class="btn-txt"> Interior</span></button>
     <button class="btn-report" onclick="showSummary()" style="background:#16a34a;margin-right:4px" title="Summary">&#128203;<span class="btn-txt"> Summary</span></button>
@@ -354,7 +359,7 @@
 
   <!-- Map -->
   <div id="map"></div>
-  <button id="mobileDrawerBtn" onclick="toggleMobileDrawer()" title="Tools">🛠️</button>
+  <button id="mobileDrawerBtn" onclick="toggleMobileDrawer()" title="More tools">&#128736;&#65039; More</button>
 
   <!-- Mobile Address Bar -->
   <div id="mobileAddrBar">
@@ -1829,10 +1834,10 @@ function toggleMobileDrawer() {
   const btn = document.getElementById('mobileDrawerBtn');
   if (sidebar.classList.contains('mobile-open')) {
     sidebar.classList.remove('mobile-open');
-    btn.textContent = '🛠️';
+    btn.innerHTML = '&#128736;&#65039; More';
   } else {
     sidebar.classList.add('mobile-open');
-    btn.textContent = '✕';
+    btn.innerHTML = '&#10005; Close';
     setTimeout(() => map.invalidateSize(true), 350);
   }
 }
@@ -2521,7 +2526,7 @@ window.addEventListener('load', () => {
     const drawerBtn = document.getElementById('mobileDrawerBtn');
     const oldBar = document.getElementById('mobileAddrBar');
     if (search) search.style.display = 'flex';
-    if (tb) tb.style.display = 'flex';
+    if (tb) tb.style.display = 'grid';   // two rows of tools (see #mobileToolbar CSS)
     if (drawerBtn) drawerBtn.style.display = 'flex';
     if (oldBar) oldBar.style.display = 'none'; // hide old bar
   }
@@ -2533,7 +2538,9 @@ window.addEventListener('load', () => {
 <script src="/lib/polygon-clipping.min.js"></script>
 <script src="/roof-fill.js?v=1"></script>
 <script src="/roof-import.js?v=1"></script>
-<script src="/roof-save.js?v=1"></script>
+<script src="/roof-save.js?v=2"></script>
+<script src="/report-sheet.js?v=1"></script>
+<script src="/tabbar.js?v=1"></script>
 <script>
 // Admin button for admin accounts only
 fetch('/api/me', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : null).then(d => {

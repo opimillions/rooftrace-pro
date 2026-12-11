@@ -128,7 +128,7 @@ function offerFillHiddenRoof(pct) {
   const b = document.createElement('button');
   b.id = 'fillOffer';
   b.innerHTML = `🌳 Fill hidden roof (${pct}% measured)`;
-  b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(54px + 44px + env(safe-area-inset-bottom, 0px) + 16px);z-index:1200;background:#f59e0b;color:#111;border:none;border-radius:22px;padding:11px 18px;font-weight:800;font-size:0.9em;box-shadow:0 4px 14px rgba(0,0,0,0.45);cursor:pointer';
+  b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(90px + 40px + 52px + env(safe-area-inset-bottom, 0px) + 64px);z-index:1200;background:#f59e0b;color:#111;border:none;border-radius:22px;padding:11px 18px;font-weight:800;font-size:0.9em;box-shadow:0 4px 14px rgba(0,0,0,0.45);cursor:pointer';
   if (window.innerWidth > 700) b.style.bottom = '90px';
   b.onclick = () => { b.remove(); fillHiddenRoof(); };
   document.body.appendChild(b);
