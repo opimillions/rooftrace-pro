@@ -9,6 +9,7 @@
   <style>
     body { background: var(--navy); min-height: 100vh; padding: 24px 16px; }
     .wrap { max-width: 480px; margin: 0 auto; }
+    @media (max-width: 700px) { .hide-on-phone { display: none !important; } }
     .brand { font-size: 1.4em; font-weight: 900; color: white; margin-bottom: 18px; }
     .brand span { color: var(--gold); }
     .card { background: white; border-radius: 12px; padding: 22px; margin-bottom: 16px; }
@@ -35,7 +36,7 @@
     <div class="row"><span>Plan</span><b id="plan">…</b></div>
     <div class="row" id="usageRow" style="display:none"><span>Auto-Measures this month</span><b id="usage">…</b></div>
     <a href="/upgrade" id="upgradeLink" class="btn-wide" style="display:none;text-align:center;text-decoration:none;background:#f59e0b;color:#111;font-weight:800;box-sizing:border-box">⚡ Upgrade to Pro — $9.99/month</a>
-    <button class="btn-wide btn-plain" onclick="location.href='/tool'">Back to RoofTrace Pro</button>
+    <button class="btn-wide btn-plain hide-on-phone" onclick="location.href='/tool'">Back to RoofTrace Pro</button>
     <button class="btn-wide btn-dark" onclick="signOut()">Sign out</button>
   </div>
 
@@ -58,10 +59,10 @@
   if (r.status === 401) return location.href = '/login';
   const { user } = await r.json();
   document.getElementById('email').textContent = user.email;
-  const tiers = { pro: 'Pro', trial: 'Free trial', admin: 'Admin' };
+  const tiers = { pro: 'Pro', trial: 'Free', admin: 'Admin' };
   document.getElementById('plan').textContent = tiers[user.tier] || user.tier || '—';
   if (user.lookupLimit > 0) {
-    document.getElementById('usage').textContent = `${user.lookupsThisMonth || 0} of ${user.lookupLimit} free`;
+    document.getElementById('usage').textContent = `${user.lookupsThisMonth || 0} of ${user.lookupLimit} used`;
     document.getElementById('usageRow').style.display = '';
   }
   if (user.tier !== 'pro' && user.tier !== 'admin' && user.role !== 'admin') document.getElementById('upgradeLink').style.display = 'block';
@@ -82,5 +83,6 @@ async function deleteAccount() {
   location.href = '/login';
 }
 </script>
+<script src="/tabbar.js?v=1"></script>
 </body>
 </html>
