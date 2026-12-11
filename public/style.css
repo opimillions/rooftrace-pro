@@ -14,7 +14,8 @@
 body { font-family: 'Segoe UI', Arial, sans-serif; background: var(--light); color: var(--text); min-height: 100vh; }
 
 /* Nav */
-.nav { background: var(--navy); color: white; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; height: 60px; position: sticky; top: 0; z-index: 100; box-shadow: 0 2px 8px rgba(0,0,0,0.3); }
+.nav { background: var(--navy); color: white; padding: env(safe-area-inset-top, 0px) 24px 0; display: flex; align-items: center; justify-content: space-between; box-sizing: border-box; min-height: calc(60px + env(safe-area-inset-top, 0px)); position: sticky; top: 0; z-index: 100; box-shadow: 0 2px 8px rgba(0,0,0,0.3); }
+/* iPhone: the bar sits below the clock/battery so its buttons can be tapped */
 .nav .brand { font-weight: 800; font-size: 1.15em; letter-spacing: 0.5px; }
 .nav .brand span { color: var(--gold); }
 .nav .nav-links { display: flex; gap: 20px; align-items: center; }
@@ -106,4 +107,11 @@ tr:hover td { background: #f8f9fa; }
 @media (max-width: 768px) {
   .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
   .nav .nav-links { gap: 12px; }
+}
+/* Phones: keep nav buttons on one line */
+@media (max-width: 520px) {
+  .nav { padding-left: 14px; padding-right: 14px; padding-bottom: 6px; gap: 10px; }
+  .nav .nav-links { gap: 6px 8px; flex-wrap: wrap; justify-content: flex-end; padding: 6px 0; }
+  .nav .brand { font-size: 1em; }
+  .nav .btn, .nav .btn-nav, .nav .nav-links a { white-space: nowrap; padding: 7px 10px; font-size: 0.82em; }
 }
