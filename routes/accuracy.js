@@ -173,6 +173,17 @@ const SEED = [
   { address: '1447 Greenbrook Dr, Rockwall, TX 75032', truth: { surface: 2510.37, squares: 25.10, perimeter: 208.65, ridge: 17.13, hip: 171.95 }, source: 'Allstate supplement · claim 0834017287' },
   { address: '1401 College St, Grand Prairie, TX 75050', truth: { surface: 2558.40, squares: 25.58, ridge: 31.71, hip: 155.77 }, source: 'Allstate 2024 estimate · claim 0817046154', notes: 'No perimeter in the estimate' },
   { address: '1511 Daude Ave, Killeen, TX 76549', truth: { surface: 3045.14, squares: 30.45, ridge: 88.38 }, source: 'Allstate initial estimate · claim 0829166479', notes: 'Adjuster sketch: no perimeter or hips listed' },
+  { address: "6612 Autumnwood Dr, Frisco, TX 75035", truth: {surface:  3676.37,  squares:  36.76,  perimeter:  354.99,  ridge:  66.6,  hip:  163.29}, source: "Allstate updated estimate · claim 0793261835" },
+  { address: "4714 Creekview Ln, Balch Springs, TX 75180", truth: {surface:  1933.49,  squares:  19.33,  perimeter:  190.78,  ridge:  36.3,  hip:  74.75}, source: "Allstate estimate 5-1-2025 · claim 0758626378", notes: "Report has 2 roof blocks (1,840, 1,933); largest shown" },
+  { address: "1203 Lady Ln, Duncanville, TX 75116", truth: {surface:  2663.36,  squares:  26.63,  perimeter:  266.78,  ridge:  35.02,  hip:  160.45}, source: "Allstate estimate · claim 0784527152", notes: "Report has 2 roof blocks (2,556, 2,663); largest shown" },
+  { address: "323 Fort Edward Dr, Arlington, TX 76002", truth: {surface:  4393.59,  squares:  43.94,  perimeter:  382.98,  ridge:  137.25,  hip:  116.09}, source: "Allstate award estimate · claim 0757387584", notes: "Main roof 3,835.93 sf + 360.79 + 196.87; totals shown" },
+  { address: "131 Jefferson Dr, Venus, TX 76084", truth: {surface:  2739.35,  squares:  27.39,  perimeter:  236.04,  ridge:  38.36,  hip:  101.26}, source: "Allstate final draft · claim 0777541004" },
+  { address: "407 Johnson Dr, Duncanville, TX 75116", truth: {surface:  2491.79,  squares:  24.92,  perimeter:  288.11}, source: "Allstate final draft · claim 0761054055", notes: "Main roof 2,300.25 sf + 191.54; totals shown" },
+  { address: "1736 Circle Creek Dr, Lewisville, TX 75067", truth: {surface:  1842.66,  squares:  18.43,  perimeter:  234.76,  ridge:  32.13,  hip:  105.41}, source: "Allstate estimate · claim 0774310668" },
+  { address: "1405 Templecliff Dr, Dallas, TX 75217", truth: {surface:  3275.15,  squares:  32.75,  perimeter:  330.74,  ridge:  41.4,  hip:  115.65}, source: "Allstate estimate · claim 0766309371" },
+  { address: "720 Pier St, Aubrey, TX 76227", truth: {surface:  5225.68,  squares:  52.26,  perimeter:  437.86,  ridge:  81.72,  hip:  359.96}, source: "Allstate award estimate · claim 0749577713" },
+  { address: "822 Thedford Rd, Seagoville, TX 75159", truth: {surface:  1906.18,  squares:  19.06,  perimeter:  209.74,  ridge:  35.57,  hip:  96.96}, source: "Allstate estimate · claim 0735447476", notes: "Main roof 1,834.03 sf + 72.15; totals shown" },
+  { address: "817 Laguna Dr, Garland, TX 75043", truth: {surface:  2634.99,  squares:  26.35,  perimeter:  316.03,  ridge:  79.13}, source: "Allstate final draft · claim 0757834585", notes: "Main roof 1,523.31 sf + 965.57 + 102.16 + 43.95; totals shown" },
 ];
 (async () => {
   for (const s of SEED) {
