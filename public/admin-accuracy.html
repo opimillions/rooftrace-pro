@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><meta name="theme-color" content="#172235">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Accuracy Check | RoofTrace Pro Admin</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/lib/leaflet.min.css">
+  <style>
+    .section { margin-bottom: 28px; }
+    .section h2 { font-size: 1.15em; margin-bottom: 4px; }
+    .sub { color: var(--muted); font-size: 0.86em; margin-bottom: 12px; line-height: 1.45; }
+    .scores { display:grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap:10px; }
+    .score { background:white; border:1px solid var(--border); border-radius:10px; padding:12px 14px; }
+    .score .k { font-size:.72em; letter-spacing:.08em; color:var(--muted); font-weight:800; text-transform:uppercase; }
+    .score .v { font-size:1.5em; font-weight:800; margin-top:2px; }
+    .score .s { font-size:.75em; color:var(--muted); }
+    .good { color:#15803d; } .ok { color:#b45309; } .bad { color:#b91c1c; }
+    table td, table th { white-space: nowrap; font-size:.86em; }
+    td.addr { white-space: normal; min-width: 190px; }
+    td.addr small { display:block; color:var(--muted); font-size:.85em; margin-top:2px; }
+    .cell b { display:block; }
+    .cell span { font-size:.82em; color:var(--muted); }
+    .pct { font-weight:800; font-size:.82em; }
+    .loc { font-size:.75em; color:var(--muted); }
+    .modal-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.55); z-index:200; align-items:flex-start; justify-content:center; overflow-y:auto; padding:24px 12px; }
+    .modal-overlay.open { display:flex; }
+    .modal { background:white; border-radius:12px; padding:22px; width:100%; max-width:640px; }
+    .grid2 { display:grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap:10px; }
+    .grid2 label { font-size:.78em; color:var(--muted); font-weight:700; }
+    .grid2 input, .full input { width:100%; box-sizing:border-box; padding:8px 10px; border:1.5px solid var(--border); border-radius:6px; font-size:15px; }
+    #pinMap { height: 340px; border-radius:10px; margin:10px 0; }
+    .empty { text-align:center; padding:18px; color:var(--muted); }
+  </style>
+</head>
+<body>
+<nav class="nav">
+  <div class="brand">Roof<span>Trace</span> Pro <span style="font-size:0.65em;opacity:0.6;font-weight:400">Accuracy Check</span></div>
+  <div class="nav-links">
+    <a href="/admin" class="btn btn-nav">← Admin</a>
+    <a href="/tool" class="btn btn-nav" style="background:#f59e0b;color:#000;font-weight:800">🛰️ Open Roof Tool</a>
+  </div>
+</nav>
+
+<div class="page-wrap">
+  <div class="page-title">Accuracy Check</div>
+  <p class="sub">Houses with trusted measurements (EagleView, Xactimate, FirstMate or your own) used as answer keys. Run Auto-Measure on each and see how close it gets. Every run is saved, so you can see whether changes to Auto-Measure help. Engine <b id="engine">…</b></p>
+
+  <div class="section">
+    <h2>Average gap from the answer keys</h2>
+    <div class="sub">How far off Auto-Measure is on average, across every house with a run. Lower is better. Green is within 5%, orange within 15%.</div>
+    <div class="scores" id="scores"></div>
+  </div>
+
+  <div class="section">
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap">
+      <div><h2>Houses</h2><div class="sub">If a result looks like the wrong building, use <b>Pin</b> to put the marker on the right roof and run it again.</div></div>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-sm" onclick="openAdd()">+ Add house</button>
+        <button class="btn btn-primary btn-sm" id="runAllBtn" onclick="runAll()">▶ Run all</button>
+      </div>
+    </div>
+    <div class="card" style="padding:0;overflow:hidden"><div style="overflow-x:auto">
+      <table><thead><tr><th>House</th><th>Roof area</th><th>Squares</th><th>Hips</th><th>Ridge</th><th>Perimeter</th><th>Pitches / facets</th><th>Last run</th><th></th></tr></thead>
+      <tbody id="body"><tr><td colspan="9" class="empty">Loading…</td></tr></tbody></table>
+    </div></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="addModal"><div class="modal">
+  <h3 id="addTitle" style="margin-top:0">Add a house</h3>
+  <p class="sub">Copy the numbers from the report's roof summary. Only the address and roof area or squares are required.</p>
+  <div class="full" style="margin-bottom:10px"><label class="sub" style="margin:0">Address</label><input id="fAddress" placeholder="123 Main St, Frisco, TX 75034"></div>
+  <div class="grid2">
+    <div><label>Roof area (sq ft)</label><input id="f_surface" inputmode="decimal"></div>
+    <div><label>Squares</label><input id="f_squares" inputmode="decimal"></div>
+    <div><label>Perimeter (ft)</label><input id="f_perimeter" inputmode="decimal"></div>
+    <div><label>Ridge (ft)</label><input id="f_ridge" inputmode="decimal"></div>
+    <div><label>Hips (ft)</label><input id="f_hip" inputmode="decimal"></div>
+    <div><label>Valleys (ft)</label><input id="f_valley" inputmode="decimal"></div>
+    <div><label>Eaves (ft)</label><input id="f_eave" inputmode="decimal"></div>
+    <div><label>Rakes (ft)</label><input id="f_rake" inputmode="decimal"></div>
+  </div>
+  <div class="full" style="margin-top:10px"><label class="sub" style="margin:0">Source (e.g. EagleView, FirstMate, claim #)</label><input id="fSource"></div>
+  <div class="full" style="margin-top:10px"><label class="sub" style="margin:0">Notes</label><input id="fNotes"></div>
+  <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px">
+    <button class="btn btn-sm" onclick="closeModal('addModal')">Cancel</button>
+    <button class="btn btn-primary btn-sm" onclick="saveHouse()">Save</button>
+  </div>
+</div></div>
+
+<div class="modal-overlay" id="pinModal"><div class="modal">
+  <h3 style="margin-top:0">Put the pin on the roof</h3>
+  <p class="sub" id="pinAddr"></p>
+  <div id="pinMap"></div>
+  <div style="display:flex;gap:10px;justify-content:flex-end">
+    <button class="btn btn-sm" onclick="closeModal('pinModal')">Cancel</button>
+    <button class="btn btn-primary btn-sm" onclick="savePin()">Save pin &amp; run</button>
+  </div>
+</div></div>
+
+<script src="/lib/leaflet.min.js"></script>
+<script>
+const API = '/api/admin/accuracy';
+let houses = [], editId = null, pinId = null, pinMap = null, pinMarker = null;
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = (v, d = 0) => v == null ? '—' : Number(v).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
+const cls = p => p == null ? '' : Math.abs(p) <= 5 ? 'good' : Math.abs(p) <= 15 ? 'ok' : 'bad';
+const mdy = d => { const t = new Date(d); return isNaN(t) ? '' : `${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}-${t.getFullYear()}`; };
+async function api(url, opts = {}) {
+  const r = await fetch(url, { credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, ...opts });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  return j;
+}
+const LABELS = { surface: 'Roof area', squares: 'Squares', hip: 'Hips', ridge: 'Ridge', perimeter: 'Perimeter', valley: 'Valleys', eave: 'Eaves', rake: 'Rakes' };
+
+function cell(h, run, k, dec = 0) {
+  const t = h.truth[k];
+  if (t == null) return '<td class="cell"><span>not in report</span></td>';
+  const d = run && run.diff && run.diff[k];
+  return `<td class="cell"><b>${fmt(t, dec)}</b>${d ? `<span>auto ${fmt(d.auto, dec)}</span> <span class="pct ${cls(d.pct)}">${d.pct > 0 ? '+' : ''}${d.pct}%</span>` : '<span>not run</span>'}</td>`;
+}
+
+function render(data) {
+  document.getElementById('engine').textContent = data.engine;
+  const o = data.overview;
+  document.getElementById('scores').innerHTML = Object.keys(LABELS).filter(k => o[k]).map(k =>
+    `<div class="score"><div class="k">${LABELS[k]}</div><div class="v ${cls(o[k].avgErrPct)}">${o[k].avgErrPct}%</div><div class="s">${o[k].houses} house${o[k].houses === 1 ? '' : 's'}</div></div>`).join('')
+    || '<div class="sub">No runs yet. Press <b>Run all</b>.</div>';
+  houses = data.houses;
+  document.getElementById('body').innerHTML = houses.length ? houses.map(h => {
+    const run = [...(h.runs || [])].reverse()[0];
+    const a = run && run.auto;
+    const loc = h.located ? (h.located.via === 'pin' ? '📍 pinned' : h.located.via === 'google' ? '📍 Google' : '📍 street (Census)') : '📍 not located yet';
+    return `<tr>
+      <td class="addr"><b>${esc(h.address)}</b><small>${esc(h.source || '')}${h.notes ? ' · ' + esc(h.notes) : ''}</small><span class="loc">${loc}</span></td>
+      ${cell(h, run, 'surface')}${cell(h, run, 'squares', 2)}${cell(h, run, 'hip')}${cell(h, run, 'ridge')}${cell(h, run, 'perimeter')}
+      <td class="cell">${a ? `<b>${a.pitches.map(p => p + '/12').join(', ') || '—'}</b><span>${a.facets} facets${a.outlines ? '' : ' · no outlines'}</span>` : '—'}</td>
+      <td class="cell">${run ? (run.error ? `<b class="bad">Error</b><span>${esc(run.error).slice(0, 60)}</span>` : `<b>${mdy(run.at)}</b><span>${esc(run.engine)}</span>`) : '<span>—</span>'}</td>
+      <td style="white-space:nowrap">
+        <button class="btn btn-primary btn-sm" onclick="runOne('${h._id}', this)">▶ Run</button>
+        <button class="btn btn-sm" onclick="openPin('${h._id}')">Pin</button>
+        <button class="btn btn-sm" onclick="openAdd('${h._id}')">Edit</button>
+        <button class="btn btn-sm" onclick="del('${h._id}')">✕</button>
+      </td></tr>`;
+  }).join('') : '<tr><td colspan="9" class="empty">No houses yet.</td></tr>';
+}
+
+async function load() { try { render(await api(API)); } catch (e) { document.getElementById('body').innerHTML = `<tr><td colspan="9" class="empty">${esc(e.message)}</td></tr>`; } }
+
+async function runOne(id, btn) {
+  btn.disabled = true; btn.textContent = 'Running…';
+  try { await api(`${API}/${id}/run`, { method: 'POST' }); } catch (e) { alert(e.message); }
+  load();
+}
+async function runAll() {
+  const b = document.getElementById('runAllBtn'); b.disabled = true; b.textContent = 'Running… (about 10 s a house)';
+  try { await api(`${API}/run-all`, { method: 'POST' }); } catch (e) { alert(e.message); }
+  b.disabled = false; b.textContent = '▶ Run all'; load();
+}
+async function del(id) { if (!confirm('Remove this house from Accuracy Check?')) return; await api(`${API}/${id}`, { method: 'DELETE' }); load(); }
+
+function openAdd(id) {
+  editId = id || null;
+  const h = houses.find(x => x._id === id) || { address: '', truth: {}, source: '', notes: '' };
+  document.getElementById('addTitle').textContent = id ? 'Edit house' : 'Add a house';
+  document.getElementById('fAddress').value = h.address;
+  Object.keys(LABELS).forEach(k => document.getElementById('f_' + k).value = h.truth[k] ?? '');
+  document.getElementById('fSource').value = h.source || ''; document.getElementById('fNotes').value = h.notes || '';
+  document.getElementById('addModal').classList.add('open');
+}
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+async function saveHouse() {
+  const truth = {}; Object.keys(LABELS).forEach(k => truth[k] = document.getElementById('f_' + k).value.replace(/,/g, ''));
+  const body = { address: document.getElementById('fAddress').value, truth, source: document.getElementById('fSource').value, notes: document.getElementById('fNotes').value };
+  try {
+    if (editId) {
+      const old = houses.find(x => x._id === editId);
+      if (old && old.address === body.address) delete body.address; // keep the pin unless the address changed
+      await api(`${API}/${editId}`, { method: 'PATCH', body: JSON.stringify(body) });
+    } else await api(API, { method: 'POST', body: JSON.stringify(body) });
+    closeModal('addModal'); load();
+  } catch (e) { alert(e.message); }
+}
+
+function openPin(id) {
+  pinId = id; const h = houses.find(x => x._id === id);
+  document.getElementById('pinAddr').textContent = h.address + ' · drag the pin onto the middle of the roof.';
+  document.getElementById('pinModal').classList.add('open');
+  setTimeout(() => {
+    if (!pinMap) {
+      pinMap = L.map('pinMap', { maxZoom: 21 });
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, attribution: 'Esri' }).addTo(pinMap);
+      pinMap.on('click', e => pinMarker.setLatLng(e.latlng));
+    }
+    const ll = h.lat != null ? [h.lat, h.lng] : [32.9, -97.1];
+    pinMap.setView(ll, h.lat != null ? 20 : 9); pinMap.invalidateSize();
+    if (pinMarker) pinMarker.setLatLng(ll); else pinMarker = L.marker(ll, { draggable: true }).addTo(pinMap);
+  }, 60);
+}
+async function savePin() {
+  const ll = pinMarker.getLatLng();
+  await api(`${API}/${pinId}`, { method: 'PATCH', body: JSON.stringify({ lat: ll.lat, lng: ll.lng }) });
+  closeModal('pinModal');
+  try { await api(`${API}/${pinId}/run`, { method: 'POST' }); } catch (e) { alert(e.message); }
+  load();
+}
+load();
+</script>
+</body>
+</html>
