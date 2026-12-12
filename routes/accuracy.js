@@ -12,6 +12,8 @@
  */
 const express = require('express');
 const path = require('path');
+const fs = require('fs');
+const zlib = require('zlib');
 const Datastore = require('nedb-promises');
 const { requireAuth, requireAdmin } = require('../auth');
 const { autoMeasure, ENGINE_VERSION } = require('../lib/autoRoof');
@@ -20,6 +22,7 @@ const DATA_DIR = process.env.RAILWAY_VOLUME_MOUNT_PATH
   ? path.join(process.env.RAILWAY_VOLUME_MOUNT_PATH, 'data')
   : path.join(__dirname, '..', 'data');
 const bench = Datastore.create({ filename: path.join(DATA_DIR, 'accuracy.db'), autoload: true });
+const RAW_DIR = path.join(DATA_DIR, 'accuracy-raw');   // Google's raw answers per house, for offline tuning
 
 const router = express.Router();
 router.use(requireAuth, requireAdmin);
@@ -94,7 +97,9 @@ async function runOne(doc) {
   const t0 = Date.now();
   let run;
   try {
-    const result = await autoMeasure(lat, lng, key);
+    const capture = {};
+    const result = await autoMeasure(lat, lng, key, { capture });
+    saveRaw(doc, capture);
     const auto = summarize(result);
     run = { at: new Date(), engine: ENGINE_VERSION, ms: Date.now() - t0, lat, lng, auto, diff: compare(doc.truth, auto) };
   } catch (e) {
@@ -104,6 +109,30 @@ async function runOne(doc) {
   console.log('[accuracy] ' + JSON.stringify({ address: doc.address, engine: run.engine, located: located && located.via, error: run.error,
     diff: run.diff && Object.fromEntries(Object.entries(run.diff).map(([k, v]) => [k, `${v.auto} vs ${v.truth} (${v.pct > 0 ? '+' : ''}${v.pct}%)`])) }));
   return run;
+}
+
+function saveRaw(doc, cap) {
+  try {
+    const dir = path.join(RAW_DIR, doc._id);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'house.json'), JSON.stringify({ address: doc.address, truth: doc.truth, notes: doc.notes, source: doc.source,
+      lat: cap.lat, lng: cap.lng, dataLayers: cap.dataLayers, buildingInsights: cap.buildingInsights }));
+    for (const k of ['dsm', 'mask', 'rgb']) if (cap[k]) fs.writeFileSync(path.join(dir, k + '.tif'), cap[k]);
+  } catch (e) { console.error('[accuracy] could not save raw data:', e.message); }
+}
+
+// Minimal tar writer (ustar) so the tuning data downloads as one .tar.gz without extra packages
+function tarEntry(name, data) {
+  const h = Buffer.alloc(512);
+  h.write(name.slice(0, 99), 0);
+  h.write('0000644\0', 100); h.write('0000000\0', 108); h.write('0000000\0', 116);
+  h.write(data.length.toString(8).padStart(11, '0') + '\0', 124);
+  h.write(Math.floor(Date.now() / 1000).toString(8).padStart(11, '0') + '\0', 136);
+  h.write('        ', 148); h.write('0', 156); h.write('ustar\0', 257); h.write('00', 263);
+  let sum = 0; for (const b of h) sum += b;
+  h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
+  const pad = Buffer.alloc((512 - (data.length % 512)) % 512);
+  return Buffer.concat([h, data, pad]);
 }
 
 function overview(docs) {
@@ -125,6 +154,27 @@ router.get('/', wrap(async (req, res) => {
 router.get('/export', wrap(async (req, res) => {
   const docs = await bench.find({}).sort({ createdAt: 1 });
   res.json({ engine: ENGINE_VERSION, exportedAt: new Date(), overview: overview(docs), houses: docs });
+}));
+
+// Everything needed to tune Auto-Measure offline: each house's answer key + Google's raw roof data
+router.get('/tuning-data', wrap(async (req, res) => {
+  const docs = await bench.find({});
+  const parts = [];
+  let houses = 0;
+  for (const d of docs) {
+    const dir = path.join(RAW_DIR, d._id);
+    if (!fs.existsSync(dir)) continue;
+    houses++;
+    for (const f of fs.readdirSync(dir)) parts.push(tarEntry(`rooftrace-tuning/${d._id}/${f}`, fs.readFileSync(path.join(dir, f))));
+  }
+  if (!houses) return res.status(404).json({ error: 'No tuning data yet. Press Run all first.' });
+  parts.push(tarEntry('rooftrace-tuning/export.json', Buffer.from(JSON.stringify({ engine: ENGINE_VERSION, exportedAt: new Date(), houses: docs }))));
+  parts.push(Buffer.alloc(1024));
+  const gz = zlib.gzipSync(Buffer.concat(parts), { level: 6 });
+  const stamp = new Date().toISOString().slice(0, 10);
+  res.setHeader('Content-Type', 'application/gzip');
+  res.setHeader('Content-Disposition', `attachment; filename="rooftrace-tuning-${stamp}.tar.gz"`);
+  res.send(gz);
 }));
 
 router.post('/', wrap(async (req, res) => {
@@ -195,3 +245,4 @@ const SEED = [
 module.exports = router;
 module.exports.summarize = summarize;
 module.exports.compare = compare;
+module.exports.tarEntry = tarEntry;
