@@ -59,6 +59,7 @@ app.get('/account', requireAuth, (req, res) => res.sendFile(path.join(__dirname,
 app.get('/upgrade', (req, res) => res.sendFile(path.join(__dirname, 'public', 'upgrade.html')));
 app.get('/admin', requireAuth, requireAdmin, (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
 app.get('/admin/pricing', requireAuth, requireAdmin, (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin-pricing.html')));
+app.get('/admin/accuracy', requireAuth, requireAdmin, (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin-accuracy.html')));
 
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body;
@@ -156,6 +157,7 @@ app.use('/api/pricing', require('./routes/pricing'));
 
 // ── One-click roof measurement (Google Solar API) ───────────────────────────
 app.use('/api/roof', require('./routes/autoRoof'));
+app.use('/api/admin/accuracy', require('./routes/accuracy'));
 
 // ── Me API ────────────────────────────────────────────────────────────────────
 
