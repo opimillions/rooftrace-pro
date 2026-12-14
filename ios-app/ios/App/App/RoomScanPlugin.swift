@@ -203,6 +203,11 @@ enum ScanStore {
     static func clear() { queue.async { try? FileManager.default.removeItem(at: url) } }
 }
 
+/// The scan ended before RoomPlan found any walls.
+struct ScanStoppedError: LocalizedError {
+    var errorDescription: String? { "the scan ended before any walls were found. Tap Scan Again." }
+}
+
 /// Plain-English text for RoomPlan's errors.
 func friendlyScanError(_ error: Error) -> String {
     if let e = error as? RoomCaptureSession.CaptureError {
@@ -226,8 +231,18 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
     private var started = false
     /// One AR session for the whole home: every room lands in the same coordinate space (iOS 17 MultiRoom).
     private let arSession = ARSession()
+    /// The room as RoomPlan last reported it mid-scan: the fallback when the session dies with an error.
+    private var lastLiveRoom: CapturedRoom?
+    /// Set once this room's scan has handed back a result or an error, so it is delivered only once.
+    private var delivered = false
+    /// The capture session has stopped (Done, or an error such as "scene exceeded limit").
+    private var ended = false
+    /// Counts room scans, so a timer from an earlier room never touches the current one.
+    private var generation = 0
     /// Live counts while scanning (doors incl. open doorways, windows).
     var onLiveCounts: ((Int, Int) -> Void)?
+    /// Widest stretch of the room in progress, in feet (to warn before RoomPlan's size limit).
+    var onLiveSpan: ((Double) -> Void)?
     /// The room as it stands mid-scan (for the on-device autosave).
     var onLiveRoom: ((CapturedRoom) -> Void)?
     /// Called with the finished room, plus a warning when the scan ended early but kept what it captured.
@@ -247,6 +262,11 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
         super.viewDidAppear(animated)
         guard !started else { return }
         started = true
+        runSession()
+    }
+
+    private func runSession() {
+        lastLiveRoom = nil; delivered = false; ended = false; generation += 1
         captureView.captureSession.run(configuration: RoomCaptureSession.Configuration())
     }
 
@@ -256,25 +276,71 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
     }
 
     /// End this room's scan but keep AR tracking alive, so the next room lines up with this one.
-    func finish() { captureView.captureSession.stop(pauseARSession: false) }
+    /// If the session already died (e.g. "scene exceeded limit"), keep what was scanned instead.
+    func finish() {
+        if ended { salvage(error: nil); return }
+        captureView.captureSession.stop(pauseARSession: false)
+        // Safety net: if RoomPlan never hands back a room, use the last live one.
+        let gen = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+            guard let self, self.generation == gen, !self.delivered else { return }
+            self.salvage(error: nil)
+        }
+    }
 
     /// Scan the next room (same AR session / coordinate space).
-    func nextRoom() {
-        captureView.captureSession.run(configuration: RoomCaptureSession.Configuration())
-    }
+    func nextRoom() { runSession() }
 
     /// Start this room over in the same screen (after an error or a bad scan).
     func restart() {
-        captureView.captureSession.stop(pauseARSession: false)
-        captureView.captureSession.run(configuration: RoomCaptureSession.Configuration())
+        if !ended { captureView.captureSession.stop(pauseARSession: false) }
+        runSession()
     }
 
     func captureSession(_ session: RoomCaptureSession, didUpdate room: CapturedRoom) {
         let doors = room.doors.count + room.openings.count, windows = room.windows.count
+        let span = Self.spanFeet(room)
         DispatchQueue.main.async { [weak self] in
+            self?.lastLiveRoom = room
             self?.onLiveCounts?(doors, windows)
+            self?.onLiveSpan?(span)
             self?.onLiveRoom?(room)
         }
+    }
+
+    /// RoomPlan stopped this room's scan. On an error (scene too big, tracking lost, too hot)
+    /// the capture view may never present a result, so build the room ourselves.
+    func captureSession(_ session: RoomCaptureSession, didEndWith data: CapturedRoomData, error: Error?) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.ended = true
+            guard let error, !self.delivered else { return }
+            Task { @MainActor in
+                if let room = try? await RoomBuilder(options: [.beautifyObjects]).capturedRoom(from: data),
+                   !room.walls.isEmpty {
+                    self.deliver(room, warning: friendlyScanError(error))
+                } else {
+                    self.salvage(error: error)
+                }
+            }
+        }
+    }
+
+    /// Hand back the last room RoomPlan showed while scanning, or the error if there is none.
+    private func salvage(error: Error?) {
+        if let room = lastLiveRoom, !room.walls.isEmpty {
+            deliver(room, warning: error.map(friendlyScanError)
+                    ?? "The scan stopped early.")
+        } else if !delivered {
+            delivered = true
+            onError?(error ?? ScanStoppedError())
+        }
+    }
+
+    private func deliver(_ room: CapturedRoom, warning: String?) {
+        guard !delivered else { return }
+        delivered = true
+        onResult?(room, warning)
     }
 
     // Always try to process what was captured, even when the session ended with an error
@@ -285,12 +351,25 @@ final class RoomCaptureViewController: UIViewController, RoomCaptureViewDelegate
 
     func captureView(didPresent processedResult: CapturedRoom, error: Error?) {
         if !processedResult.walls.isEmpty {
-            onResult?(processedResult, error.map(friendlyScanError))
+            deliver(processedResult, warning: error.map(friendlyScanError))
         } else if let error {
-            onError?(error)
+            salvage(error: error)
         } else {
-            onResult?(processedResult, nil)
+            deliver(processedResult, warning: nil)
         }
+    }
+
+    /// Widest stretch of the walls found so far, in feet, across the floor.
+    nonisolated static func spanFeet(_ room: CapturedRoom) -> Double {
+        var xs: [Float] = [], zs: [Float] = []
+        for w in room.walls {
+            let c = w.transform.columns.3, d = w.transform.columns.0
+            let half = w.dimensions.x / 2
+            xs += [c.x - d.x * half, c.x + d.x * half]
+            zs += [c.z - d.z * half, c.z + d.z * half]
+        }
+        guard let x0 = xs.min(), let x1 = xs.max(), let z0 = zs.min(), let z1 = zs.max() else { return 0 }
+        return Double(max(x1 - x0, z1 - z0)) * 3.28084
     }
 }
 
@@ -299,6 +378,7 @@ final class ScanModel: ObservableObject {
     @Published var rooms: [CapturedRoom] = []     // rooms already accepted in this whole-home scan
     @Published var liveDoors = 0
     @Published var liveWindows = 0
+    @Published var liveSpanFt: Double = 0  // widest stretch of the room in progress
     @Published var result: CapturedRoom?
     @Published var finishing = false
     @Published var errorText: String?      // scan failed, nothing usable
@@ -324,6 +404,7 @@ final class ScanModel: ObservableObject {
             DispatchQueue.main.async { self?.errorText = friendlyScanError(err); self?.finishing = false }
         }
         vc.onLiveCounts = { [weak self] d, w in self?.liveDoors = d; self?.liveWindows = w }
+        vc.onLiveSpan = { [weak self] ft in self?.liveSpanFt = ft }
         // Room in progress: autosave every 4 seconds
         vc.onLiveRoom = { [weak self] room in
             guard let self, Date().timeIntervalSince(self.lastAutosave) > 4, !room.walls.isEmpty else { return }
@@ -344,7 +425,7 @@ final class ScanModel: ObservableObject {
         rooms.append(r)
         ScanStore.save(rooms: rooms, partial: nil)
         result = nil; warningText = nil; errorText = nil; finishing = false
-        liveDoors = 0; liveWindows = 0
+        liveDoors = 0; liveWindows = 0; liveSpanFt = 0
         vc.nextRoom()
     }
 
@@ -353,7 +434,7 @@ final class ScanModel: ObservableObject {
 
     func scanAgain() {
         result = nil; errorText = nil; warningText = nil; finishing = false
-        liveDoors = 0; liveWindows = 0
+        liveDoors = 0; liveWindows = 0; liveSpanFt = 0
         vc.restart()
     }
 }
@@ -376,6 +457,7 @@ struct RoomScanScreen: View {
                 HStack {
                     Button(model.rooms.isEmpty ? "Cancel" : "Close") { onFinish(.cancelled) }   // saved rooms stay on the phone
                         .buttonStyle(.bordered).tint(.white)
+                        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))   // readable on a white screen
                     Spacer()
                     if model.result != nil {
                         Button { model.scanAgain() } label: { Text("Rescan") }
@@ -438,6 +520,13 @@ struct RoomScanScreen: View {
                         .background(.black.opacity(0.55), in: Capsule())
                 }
                 Spacer()
+                // RoomPlan stops a scan that covers more than about one big room: warn before it does
+                if model.result == nil && model.errorText == nil && !model.finishing && model.liveSpanFt >= 26 {
+                    Text("This scan is about \(Int(model.liveSpanFt.rounded())) ft across — near the one-scan limit. Tap Done now, then Next Room for the next room.")
+                        .font(.footnote.bold()).foregroundStyle(.black).multilineTextAlignment(.center).padding(10)
+                        .background(gold.opacity(0.95), in: RoundedRectangle(cornerRadius: 10))
+                        .padding(.horizontal).padding(.bottom, 8)
+                }
                 if let w = model.warningText, model.result != nil {
                     Text(w + " What was scanned is kept — tap Next Room or Finish to keep it, or Rescan.")
                         .font(.footnote).foregroundStyle(.black).multilineTextAlignment(.center).padding(10)
