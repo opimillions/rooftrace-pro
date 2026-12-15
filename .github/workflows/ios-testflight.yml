@@ -20,16 +20,22 @@ on:
         required: true
         default: '1.0'
       mode:
-        description: 'build = build and upload; status = only report Apple processing status'
+        description: 'build = TestFlight only; release = build, then send to App Store review; submit = send an already-uploaded build of this version to review; status = report Apple status'
         required: false
         default: 'build'
+        type: choice
+        options: [build, release, submit, status]
+      whats_new:
+        description: "What's New text for the App Store (release / submit only)"
+        required: false
+        default: 'Bug fixes and improvements.'
 
 concurrency: ios-testflight
 
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: ios-app
@@ -109,7 +115,7 @@ jobs:
         run: ASC_KEY_FILE="$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" node ci/asc-signing.js status
 
       - name: App Store certificate + profile
-        if: inputs.mode != 'status'
+        if: inputs.mode != 'status' && inputs.mode != 'submit'
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -138,7 +144,7 @@ jobs:
           done
 
       - name: Archive
-        if: inputs.mode != 'status'
+        if: inputs.mode != 'status' && inputs.mode != 'submit'
         run: |
           set -o pipefail
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
@@ -147,7 +153,7 @@ jobs:
             archive 2>&1 | tail -60
 
       - name: Upload to TestFlight
-        if: inputs.mode != 'status'
+        if: inputs.mode != 'status' && inputs.mode != 'submit'
         env:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER: ${{ secrets.ASC_ISSUER_ID }}
@@ -173,6 +179,18 @@ jobs:
             -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_${KEY_ID}.p8" \
             -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"
           echo "Uploaded build ${{ github.run_number }} (version ${{ inputs.version || '1.0' }}). It shows up in TestFlight after Apple finishes processing (usually 5–30 minutes)."
+
+      - name: Submit to App Store review
+        if: inputs.mode == 'release' || inputs.mode == 'submit'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          BUNDLE_ID: com.thepublicadjustertx.rooftracepro
+          VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.mode == 'release' && github.run_number || '' }}
+          WHATS_NEW: ${{ inputs.whats_new }}
+          RELEASE: auto
+        run: ASC_KEY_FILE="$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" node ci/asc-signing.js submit
 
       - name: Clean up certificate, profile and key
         if: always()
