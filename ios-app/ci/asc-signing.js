@@ -8,6 +8,11 @@
  *        state.json into <workdir>.
  *   node asc-signing.js cleanup <workdir>  → revokes that certificate and deletes the
  *        profile. Builds already uploaded are not affected.
+ *   node asc-signing.js submit             → sends a TestFlight build to App Review as an
+ *        App Store update: waits for Apple to finish processing it, creates (or reuses)
+ *        the App Store version, attaches the build, fills in What's New and submits.
+ *        Env: VERSION (e.g. 1.2), BUILD_NUMBER (optional: newest build of VERSION if
+ *        empty), WHATS_NEW, RELEASE (auto | manual).
  *
  * Env: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_FILE (path to the .p8), BUNDLE_ID, PROFILE_NAME
  */
@@ -143,6 +148,73 @@ async function status() {
   }
 }
 
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/** Send a processed TestFlight build to App Review as an App Store update. */
+async function submit() {
+  const bundle = env('BUNDLE_ID'), version = env('VERSION');
+  const buildNumber = process.env.BUILD_NUMBER || '';
+  const whatsNew = (process.env.WHATS_NEW || '').trim() || 'Bug fixes and improvements.';
+  const releaseType = process.env.RELEASE === 'manual' ? 'MANUAL' : 'AFTER_APPROVAL';
+
+  const apps = await api('GET', `/apps?filter[bundleId]=${encodeURIComponent(bundle)}&limit=1`);
+  const app = (apps.data || [])[0];
+  if (!app) throw new Error('No App Store Connect app found for ' + bundle);
+
+  // 1. The build: wait (up to 40 min) for Apple to finish processing it.
+  let build;
+  for (let i = 0; i < 80; i++) {
+    let q = `/builds?filter[app]=${app.id}&filter[preReleaseVersion.version]=${encodeURIComponent(version)}&sort=-uploadedDate&limit=1&fields[builds]=version,processingState,usesNonExemptEncryption`;
+    if (buildNumber) q += `&filter[version]=${encodeURIComponent(buildNumber)}`;
+    build = ((await api('GET', q)).data || [])[0];
+    const state = build ? build.attributes.processingState : 'not received yet';
+    if (build && state === 'VALID') break;
+    if (build && (state === 'FAILED' || state === 'INVALID')) throw new Error(`Build ${build.attributes.version} of ${version} failed Apple processing (${state})`);
+    console.log(`Waiting for Apple to process version ${version}${buildNumber ? ' build ' + buildNumber : ''}: ${state}`);
+    await sleep(30000);
+  }
+  if (!build || build.attributes.processingState !== 'VALID') throw new Error(`Version ${version} build is not processed yet. Run "submit" again in a few minutes.`);
+  console.log(`Using build ${version} (${build.attributes.version})`);
+  if (build.attributes.usesNonExemptEncryption !== false) {
+    await api('PATCH', `/builds/${build.id}`, { data: { type: 'builds', id: build.id, attributes: { usesNonExemptEncryption: false } } });
+    console.log('Export compliance: no non-exempt encryption');
+  }
+
+  // 2. The App Store version: reuse one still being prepared, else create it.
+  const vs = await api('GET', `/apps/${app.id}/appStoreVersions?filter[platform]=IOS&limit=20&fields[appStoreVersions]=versionString,appStoreState`);
+  const editable = ['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY'];
+  const waiting = ['WAITING_FOR_REVIEW', 'IN_REVIEW', 'PENDING_DEVELOPER_RELEASE', 'PENDING_APPLE_RELEASE', 'PROCESSING_FOR_APP_STORE'];
+  const busy = (vs.data || []).find(v => waiting.includes(v.attributes.appStoreState));
+  if (busy) throw new Error(`Version ${busy.attributes.versionString} is already ${busy.attributes.appStoreState}. Wait for it to finish (or remove it from review in App Store Connect) before submitting ${version}.`);
+  let ver = (vs.data || []).find(v => editable.includes(v.attributes.appStoreState));
+  if (ver) {
+    await api('PATCH', `/appStoreVersions/${ver.id}`, { data: { type: 'appStoreVersions', id: ver.id, attributes: { versionString: version, releaseType } } });
+    console.log(`Updated App Store version ${ver.attributes.versionString} → ${version}`);
+  } else {
+    ver = (await api('POST', '/appStoreVersions', { data: { type: 'appStoreVersions', attributes: { platform: 'IOS', versionString: version, releaseType }, relationships: { app: { data: { type: 'apps', id: app.id } } } } })).data;
+    console.log(`Created App Store version ${version}`);
+  }
+
+  // 3. Attach the build and fill in What's New for every language.
+  await api('PATCH', `/appStoreVersions/${ver.id}/relationships/build`, { data: { type: 'builds', id: build.id } });
+  const locs = await api('GET', `/appStoreVersions/${ver.id}/appStoreVersionLocalizations?limit=50`);
+  for (const l of locs.data || []) {
+    await api('PATCH', `/appStoreVersionLocalizations/${l.id}`, { data: { type: 'appStoreVersionLocalizations', id: l.id, attributes: { whatsNew } } });
+    console.log(`What's New set (${l.attributes.locale})`);
+  }
+
+  // 4. Submit for review (reuse an open draft submission if there is one).
+  const subs = await api('GET', `/reviewSubmissions?filter[app]=${app.id}&filter[platform]=IOS&filter[state]=READY_FOR_REVIEW&limit=5`);
+  let sub = (subs.data || [])[0];
+  if (!sub) sub = (await api('POST', '/reviewSubmissions', { data: { type: 'reviewSubmissions', attributes: { platform: 'IOS' }, relationships: { app: { data: { type: 'apps', id: app.id } } } } })).data;
+  try {
+    await api('POST', '/reviewSubmissionItems', { data: { type: 'reviewSubmissionItems', relationships: { reviewSubmission: { data: { type: 'reviewSubmissions', id: sub.id } }, appStoreVersion: { data: { type: 'appStoreVersions', id: ver.id } } } } });
+  } catch (e) { if (e.status !== 409) throw e; console.log('Version already in this submission'); }
+  await api('PATCH', `/reviewSubmissions/${sub.id}`, { data: { type: 'reviewSubmissions', id: sub.id, attributes: { submitted: true } } });
+  console.log(`Submitted version ${version} (build ${build.attributes.version}) to App Review. ` +
+    (releaseType === 'AFTER_APPROVAL' ? 'It goes live on the App Store as soon as Apple approves it.' : 'After approval, release it in App Store Connect.'));
+}
+
 const [cmd, dir] = process.argv.slice(2);
-(cmd === 'setup' ? setup : cmd === 'cleanup' ? cleanup : cmd === 'status' ? status : () => { throw new Error('usage: setup|cleanup|status <dir>'); })(dir)
+(cmd === 'setup' ? setup : cmd === 'cleanup' ? cleanup : cmd === 'status' ? status : cmd === 'submit' ? submit : () => { throw new Error('usage: setup|cleanup|status|submit <dir>'); })(dir)
   .catch(e => { console.error('::error::' + e.message); process.exit(1); });
