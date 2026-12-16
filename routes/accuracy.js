@@ -14,6 +14,7 @@ const express = require('express');
 const path = require('path');
 const Datastore = require('nedb-promises');
 const { requireAuth, requireAdmin } = require('../auth');
+const { geocode: sharedGeocode } = require('../lib/geocode');
 const { autoMeasure, ENGINE_VERSION } = require('../lib/autoRoof');
 
 const DATA_DIR = process.env.RAILWAY_VOLUME_MOUNT_PATH
@@ -36,22 +37,9 @@ function cleanTruth(t = {}) {
 
 // ── locating an address: Google (rooftop) first when the key allows it, then the Census geocoder ──
 async function geocode(address) {
-  const key = process.env.GOOGLE_MAPS_API_KEY || process.env.GOOGLE_SOLAR_API_KEY;
-  if (key) {
-    try {
-      const r = await fetch(`https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${key}`);
-      const j = await r.json();
-      const g = j.results && j.results[0];
-      if (g) return { lat: g.geometry.location.lat, lng: g.geometry.location.lng, via: 'google', precision: g.geometry.location_type };
-      if (j.status && j.status !== 'ZERO_RESULTS') console.log('[accuracy] google geocode:', j.status, j.error_message || '');
-    } catch (e) { console.log('[accuracy] google geocode failed:', e.message); }
-  }
-  const url = `https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=${encodeURIComponent(address)}&benchmark=Public_AR_Current&format=json`;
-  const r = await fetch(url);
-  const j = await r.json();
-  const m = j?.result?.addressMatches?.[0];
-  if (!m) { const e = new Error(`Could not find "${address}". Drop the pin on the roof instead.`); e.status = 422; throw e; }
-  return { lat: m.coordinates.y, lng: m.coordinates.x, via: 'census', precision: 'street' };
+  const hit = await sharedGeocode(address);
+  if (!hit) { const e = new Error(`Could not find "${address}". Drop the pin on the roof instead.`); e.status = 422; throw e; }
+  return { lat: hit.lat, lng: hit.lng, via: hit.via, precision: hit.precision };
 }
 
 // What Auto-Measure says, in the same terms as the answer key

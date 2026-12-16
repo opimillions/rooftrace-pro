@@ -5,9 +5,21 @@ const express = require('express');
 const { requireAuth } = require('../auth');
 const { userOps, lookupOps } = require('../db');
 const { autoMeasure } = require('../lib/autoRoof');
+const { geocode } = require('../lib/geocode');
 
 const router = express.Router();
 router.use(requireAuth);
+
+// GET /api/roof/geocode?q=890 Hutcheson Rd Springtown TX → { lat, lng, via, matched }
+router.get('/geocode', async (req, res) => {
+  const q = String(req.query.q || '').trim().slice(0, 200);
+  if (!q) return res.status(400).json({ error: 'Type an address first' });
+  try {
+    const hit = await geocode(q);
+    if (!hit) return res.status(404).json({ error: 'Address not found' });
+    res.json(hit);
+  } catch (e) { res.status(502).json({ error: 'Address lookup failed' }); }
+});
 
 router.get('/auto', async (req, res) => {
   const lat = parseFloat(req.query.lat), lng = parseFloat(req.query.lng);
