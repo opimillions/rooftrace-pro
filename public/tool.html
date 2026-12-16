@@ -1096,7 +1096,18 @@ map.on(L.Draw.Event.DELETED, () => {
 });
 
 // ── Address Geocode ───────────────────────────────────────────────────────────
-// Try US Census first (rooftop-accurate, free, no key), then Nominatim as fallback.
+// Ask our server first: it tries Google, then US Census, then OpenStreetMap. The Census geocoder
+// refuses calls made straight from a web page, so the browser lookups below are only a backup.
+async function geocodeViaServer(addr) {
+  try {
+    const r = await fetch('/api/roof/geocode?q=' + encodeURIComponent(addr), { credentials: 'same-origin' });
+    if (!r.ok) return null;
+    const d = await r.json();
+    if (!Number.isFinite(d.lat) || !Number.isFinite(d.lng)) return null;
+    return { lat: d.lat, lon: d.lng, source: d.via, matched: d.matched };
+  } catch (e) { console.warn('Server geocode failed', e); return null; }
+}
+
 async function geocodeViaCensus(addr) {
   try {
     const url = `https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=${encodeURIComponent(addr)}&benchmark=Public_AR_Current&format=json`;
@@ -1140,7 +1151,8 @@ async function geocodeAddress() {
   if (btn) { btn.textContent = '...'; btn.disabled = true; }
   try {
     // Step 1: Geocode the address — Census first, Nominatim fallback
-    let hit = await geocodeViaCensus(addr);
+    let hit = await geocodeViaServer(addr);
+    if (!hit) hit = await geocodeViaCensus(addr);
     if (!hit) hit = await geocodeViaNominatim(addr);
     if (!hit) { alert('Address not found. Try including city, state, and ZIP.'); return; }
 
