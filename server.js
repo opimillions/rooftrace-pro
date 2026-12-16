@@ -14,7 +14,9 @@ const { generateToken, requireAuth, requireAdmin, requireActiveSubscription } = 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-app.use(express.json({ limit: '25mb' }));
+// Stripe signs the raw webhook body, so that one route must skip the JSON parser
+const jsonParser = express.json({ limit: '25mb' });
+app.use((req, res, next) => req.originalUrl.startsWith('/api/stripe/webhook') ? next() : jsonParser(req, res, next));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
@@ -241,38 +243,89 @@ app.get('/api/admin/stats', requireAuth, requireAdmin, async (req, res) => {
 });
 
 // ── Stripe ────────────────────────────────────────────────────────────────────
+const trialBilling = require('./lib/trial-billing');
+const stripeClient = () => require('stripe')(process.env.STRIPE_SECRET_KEY);
+
+// First Pro subscription: TRIAL_DAYS free (default 10), card collected now, charged when the trial ends.
 app.post('/api/stripe/checkout', requireAuth, async (req, res) => {
-  if (!process.env.STRIPE_SECRET_KEY || !process.env.STRIPE_PRICE_ID) return res.status(500).json({ error: 'Stripe not configured' });
-  const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
+  if (!process.env.STRIPE_SECRET_KEY || !process.env.STRIPE_PRICE_ID) return res.status(500).json({ error: 'Online checkout isn\'t set up yet. Call (817) 618-9884 to subscribe.' });
+  if (req.user.stripeSubscriptionId && ['active', 'trialing', 'past_due'].includes(req.user.subscriptionStatus)) {
+    return res.status(400).json({ error: 'You already have RoofTrace Pro. Manage it from Account → Plan & billing.' });
+  }
+  if (!(req.body && req.body.agree)) return res.status(400).json({ error: 'Please check the box to agree to the trial and renewal terms.' });
+  const days = trialBilling.eligibleForTrial(req.user) ? trialBilling.trialDays() : 0;
   try {
-    const session = await stripe.checkout.sessions.create({
+    const session = await stripeClient().checkout.sessions.create({
       mode: 'subscription', payment_method_types: ['card'],
       customer_email: req.user.email,
       line_items: [{ price: process.env.STRIPE_PRICE_ID, quantity: 1 }],
-      success_url: `${process.env.BASE_URL}/tool?subscribed=1`,
+      ...(days ? { payment_method_collection: 'always', subscription_data: { trial_period_days: days, metadata: { userId: String(req.user._id) } } } : {}),
+      success_url: `${process.env.BASE_URL}/tool?subscribed=1${days ? '&trial=' + days : ''}`,
       cancel_url: `${process.env.BASE_URL}/upgrade`,
-      metadata: { userId: req.user._id },
+      metadata: { userId: String(req.user._id), trialDays: String(days), agreedAt: new Date().toISOString() },
     });
+    await userOps.update(req.user._id, { renewalTermsAgreedAt: new Date().toISOString() });
     res.json({ url: session.url });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { console.error('[stripe] checkout', err.message); res.status(500).json({ error: 'Could not start checkout. Please try again or call (817) 618-9884.' }); }
 });
 
-app.post('/api/stripe/webhook', express.raw({ type:'application/json' }), async (req, res) => {
-  const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
+app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+  const stripe = stripeClient();
+  let event;
+  try { event = stripe.webhooks.constructEvent(req.body, req.headers['stripe-signature'], process.env.STRIPE_WEBHOOK_SECRET); }
+  catch (err) { return res.status(400).send(`Webhook Error: ${err.message}`); }
   try {
-    const event = stripe.webhooks.constructEvent(req.body, req.headers['stripe-signature'], process.env.STRIPE_WEBHOOK_SECRET);
-    if (event.type === 'checkout.session.completed') {
-      const s = event.data.object;
-      const user = await userOps.findByEmail(s.customer_email);
-      if (user) { await userOps.updateSubscription(user._id, { customerId:s.customer, subscriptionId:s.subscription, status:'active', tier:'pro' }); await userOps.updateTier(user._id, 'pro', -1); }
+    switch (event.type) {
+      case 'checkout.session.completed': {
+        const s = event.data.object, meta = s.metadata || {};
+        const email = s.customer_email || (s.customer_details && s.customer_details.email);
+        const user = (meta.userId && await userOps.findById(meta.userId)) || (email && await userOps.findByEmail(email));
+        if (!user) break;
+        let status = 'active', trialEnd = null, sub = null;
+        try {
+          if (s.subscription) {
+            sub = await stripe.subscriptions.retrieve(typeof s.subscription === 'string' ? s.subscription : s.subscription.id);
+            status = sub.status || 'active';
+            if (sub.trial_end && sub.status === 'trialing') trialEnd = new Date(sub.trial_end * 1000).toISOString();
+          }
+        } catch (e) { console.error('[webhook] subscription lookup', e.message); }
+        await userOps.updateSubscription(user._id, { customerId: s.customer, subscriptionId: s.subscription, status, tier: 'pro' });
+        await userOps.updateTier(user._id, 'pro', -1);
+        if (trialEnd) {
+          await userOps.update(user._id, { trialStartedAt: new Date().toISOString(), trialEndsAt: trialEnd });
+          trialBilling.sendTrialStartedEmail(user, trialEnd, sub).catch(e => console.error('[webhook] trial email', e.message));
+        }
+        console.log(`[stripe] ${user.email} -> pro (${status})`);
+        break;
+      }
+      case 'customer.subscription.updated':
+      case 'customer.subscription.deleted': {
+        const sub = event.data.object;
+        const user = await userOps.findByStripeCustomer(sub.customer);
+        if (!user) break;
+        const active = event.type !== 'customer.subscription.deleted' && (sub.status === 'active' || sub.status === 'trialing');
+        await userOps.updateSubscription(user._id, { status: sub.status, tier: active ? 'pro' : 'trial' });
+        await userOps.updateTier(user._id, active ? 'pro' : 'trial', active ? -1 : 1);
+        const endSec = sub.status === 'trialing' && sub.trial_end ? sub.trial_end : sub.current_period_end;
+        await userOps.update(user._id, { cancelAt: active && sub.cancel_at_period_end && endSec ? new Date(endSec * 1000).toISOString() : null });
+        break;
+      }
+      // Stripe sends this 3 days before a trial ends: the date, the amount, and how to cancel.
+      case 'customer.subscription.trial_will_end': {
+        const sub = event.data.object;
+        const user = await userOps.findByStripeCustomer(sub.customer);
+        if (user && !sub.cancel_at_period_end && user.trialReminderFor !== sub.id) {
+          const sent = await trialBilling.sendTrialEndingEmail(user, sub);
+          if (sent) await userOps.update(user._id, { trialReminderFor: sub.id });
+        }
+        break;
+      }
     }
-    if (event.type === 'customer.subscription.deleted') {
-      const user = await userOps.findByStripeCustomer(event.data.object.customer);
-      if (user) { await userOps.updateSubscription(user._id, { status:'canceled', tier:'trial' }); await userOps.updateTier(user._id, 'trial', 1); }
-    }
-  } catch (err) { return res.status(400).send(`Webhook Error: ${err.message}`); }
+  } catch (err) { console.error('[stripe] webhook handling', err.message); }
   res.json({ received: true });
 });
+
+trialBilling.routes(app, { requireAuth, db: { userOps }, stripeFactory: stripeClient });
 
 // ── Root ──────────────────────────────────────────────────────────────────────
 app.get('/', (req, res) => {

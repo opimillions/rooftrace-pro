@@ -24,6 +24,12 @@
     input[type=password] { width: 100%; padding: 11px; border: 1.5px solid var(--border); border-radius: 8px; font-size: 16px; margin-top: 10px; }
     .err { color: #b91c1c; font-size: 0.88em; margin-top: 8px; }
     a.link { color: var(--gold); }
+    .cx-overlay { position: fixed; inset: 0; background: rgba(15,23,42,.6); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+    .cx-box { background: white; border-radius: 12px; padding: 22px; max-width: 440px; width: 100%; max-height: 92vh; overflow: auto; position: relative; }
+    .cx-close { position: absolute; top: 8px; right: 12px; background: none; border: 0; font-size: 1.6em; cursor: pointer; color: var(--muted); }
+    .cx-box label { display: block; font-size: 0.9em; font-weight: 700; color: var(--navy); margin: 12px 0 4px; }
+    .cx-box select, .cx-box textarea, .cx-box input[type=tel] { width: 100%; padding: 10px; border: 1.5px solid var(--border); border-radius: 8px; font-size: 16px; box-sizing: border-box; font-family: inherit; }
+    .cx-msg { margin-top: 10px; font-size: 0.9em; }
   </style>
 </head>
 <body>
@@ -38,6 +44,29 @@
     <a href="/upgrade" id="upgradeLink" class="btn-wide" style="display:none;text-align:center;text-decoration:none;background:#f59e0b;color:#111;font-weight:800;box-sizing:border-box">⚡ Upgrade to Pro — $9.99/month</a>
     <button class="btn-wide btn-plain hide-on-phone" onclick="location.href='/tool'">Back to RoofTrace Pro</button>
     <button class="btn-wide btn-dark" onclick="signOut()">Sign out</button>
+  </div>
+
+  <div class="card" id="billingCard" data-hide-in-app style="display:none">
+    <h2>Plan &amp; billing</h2>
+    <p class="muted" id="billingStatus">Loading…</p>
+    <div id="billingActions"></div>
+  </div>
+
+  <div id="cancelModal" class="cx-overlay" style="display:none" role="dialog" aria-modal="true" aria-labelledby="cxTitle">
+    <div class="cx-box">
+      <button class="cx-close" onclick="closeCancel()" aria-label="Close">×</button>
+      <h2 id="cxTitle" style="color:var(--navy);font-size:1.15em;margin-bottom:6px">Cancel RoofTrace Pro</h2>
+      <p class="muted" id="cxWhat"></p>
+      <label for="cxReason">What's the main reason you're leaving? <span style="font-weight:400;color:var(--muted)">(optional)</span></label>
+      <select id="cxReason"><option value="">Choose one (optional)</option></select>
+      <label for="cxComments">Anything we could do better? <span style="font-weight:400;color:var(--muted)">(optional)</span></label>
+      <textarea id="cxComments" rows="3" maxlength="2000" placeholder="Your feedback goes straight to the owner."></textarea>
+      <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="cxCall" onchange="document.getElementById('cxPhoneWrap').style.display=this.checked?'':'none'"> I'd like a call back</label>
+      <div id="cxPhoneWrap" style="display:none"><input type="tel" id="cxPhone" placeholder="Best phone number" maxlength="40"></div>
+      <button class="btn-wide btn-danger" id="cxConfirm" onclick="confirmCancel()">Cancel subscription</button>
+      <button class="btn-wide btn-plain" onclick="closeCancel()">Keep my subscription</button>
+      <div class="cx-msg" id="cxMsg"></div>
+    </div>
   </div>
 
   <div class="card" style="border:1.5px solid #fecaca">
@@ -67,6 +96,66 @@
   }
   if (user.tier !== 'pro' && user.tier !== 'admin' && user.role !== 'admin') document.getElementById('upgradeLink').style.display = 'block';
 })();
+const mdY = d => { const x = new Date(d); return `${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}-${x.getFullYear()}`; };
+let billing = null;
+async function loadBilling() {
+  const r = await fetch('/api/billing/status', { credentials: 'same-origin' });
+  if (!r.ok) return;
+  billing = await r.json();
+  const card = document.getElementById('billingCard'), st = document.getElementById('billingStatus'), act = document.getElementById('billingActions');
+  card.style.display = '';
+  const price = billing.price ? ` (${billing.price})` : '';
+  if (!billing.hasSubscription || ['canceled', 'incomplete_expired'].includes(billing.status)) {
+    st.textContent = billing.trialEligible
+      ? `You're on the free plan. Try Pro free for ${billing.trialDays || 10} days, then $9.99/month. Cancel anytime.`
+      : "You're on the free plan.";
+    act.innerHTML = '';
+  } else if (billing.error) {
+    st.textContent = `${billing.error} To cancel, call ${billing.phone}.`;
+    act.innerHTML = '<button class="btn-wide btn-plain" onclick="openCancel()">Cancel subscription</button>';
+  } else if (billing.cancelAtPeriodEnd) {
+    const end = billing.status === 'trialing' ? billing.trialEnd : billing.periodEnd;
+    st.innerHTML = `Your subscription is canceled. ${billing.status === 'trialing' ? "You won't be charged." : "You won't be charged again."} You keep Pro until <strong>${mdY(end)}</strong>.`;
+    act.innerHTML = '<button class="btn-wide btn-dark" onclick="resumeSub()">Keep my subscription</button>';
+  } else if (billing.status === 'trialing') {
+    st.innerHTML = `Free trial${price}. Your trial ends <strong>${mdY(billing.trialEnd)}</strong>, and your card will be charged then unless you cancel.`;
+    act.innerHTML = '<button class="btn-wide btn-plain" onclick="openCancel()">Cancel subscription</button>';
+  } else {
+    st.innerHTML = `Pro${price}. Renews <strong>${billing.periodEnd ? mdY(billing.periodEnd) : 'monthly'}</strong>.${billing.status === 'past_due' ? ' <span style="color:#b91c1c">Your last payment failed. Update your card to keep Pro.</span>' : ''}`;
+    act.innerHTML = '<button class="btn-wide btn-plain" onclick="openCancel()">Cancel subscription</button>';
+  }
+  const sel = document.getElementById('cxReason');
+  if (sel.options.length === 1) (billing.reasons || []).forEach(x => sel.add(new Option(x, x)));
+}
+function openCancel() {
+  const trial = billing && billing.status === 'trialing';
+  const end = billing && (trial ? billing.trialEnd : billing.periodEnd);
+  document.getElementById('cxWhat').textContent = trial
+    ? `If you cancel now you won't be charged, and you keep Pro until your trial ends${end ? ' on ' + mdY(end) : ''}.`
+    : `If you cancel, you won't be charged again and you keep Pro until ${end ? mdY(end) : 'the end of this billing period'}. Then your account moves to the free plan.`;
+  document.getElementById('cxMsg').textContent = '';
+  document.getElementById('cancelModal').style.display = 'flex';
+}
+function closeCancel() { document.getElementById('cancelModal').style.display = 'none'; }
+async function confirmCancel() {
+  const btn = document.getElementById('cxConfirm'), msg = document.getElementById('cxMsg');
+  btn.disabled = true; btn.textContent = 'Canceling…';
+  const body = { reason: document.getElementById('cxReason').value || undefined, comments: document.getElementById('cxComments').value,
+    wantsCall: document.getElementById('cxCall').checked, callPhone: document.getElementById('cxPhone').value };
+  const r = await fetch('/api/billing/cancel', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  btn.disabled = false; btn.textContent = 'Cancel subscription';
+  if (!r.ok) { msg.style.color = '#b91c1c'; msg.textContent = d.error || 'Could not cancel. Call (817) 618-9884 and we will do it for you.'; return; }
+  msg.style.color = '#15803d';
+  msg.textContent = `Canceled. ${d.inTrial ? "You won't be charged." : "You won't be charged again."} You keep Pro until ${mdY(d.endsAt)}. A confirmation email is on its way.`;
+  setTimeout(() => { closeCancel(); loadBilling(); }, 2500);
+}
+async function resumeSub() {
+  const r = await fetch('/api/billing/resume', { method: 'POST', credentials: 'same-origin' });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); return alert(d.error || 'Could not update your subscription. Call (817) 618-9884.'); }
+  loadBilling();
+}
+loadBilling();
 async function signOut() {
   await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
   location.href = '/login';
