@@ -4,14 +4,17 @@
 const jwt = require('jsonwebtoken');
 const { userOps } = require('./db');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-in-production';
+const { jwtSecret } = require('./lib/app-secret');
+const { clearSessionCookie } = require('./lib/security');
 const JWT_EXPIRES = '7d';
+jwtSecret(); // load (or create) it at startup so any warning shows in the deploy logs
 
+// `tv` (token version): bump user.tokenVersion and every older sign-in stops working.
 function generateToken(user) {
   return jwt.sign(
-    { id: user._id, email: user.email, role: user.role, tier: user.tier },
-    JWT_SECRET,
-    { expiresIn: JWT_EXPIRES }
+    { id: user._id, email: user.email, role: user.role, tier: user.tier, tv: user.tokenVersion || 0 },
+    jwtSecret(),
+    { expiresIn: JWT_EXPIRES, algorithm: 'HS256' }
   );
 }
 
@@ -25,21 +28,21 @@ function requireAuth(req, res, next) {
 
   let decoded;
   try {
-    decoded = jwt.verify(token, JWT_SECRET);
+    decoded = jwt.verify(token, jwtSecret(), { algorithms: ['HS256'] });
   } catch (err) {
-    res.clearCookie('token');
+    clearSessionCookie(res);
     if (isApi) return res.status(401).json({ error: 'Session expired' });
     return res.redirect('/login');
   }
 
   userOps.findById(decoded.id).then(user => {
-    if (!user) {
-      res.clearCookie('token');
+    if (!user || (decoded.tv || 0) !== (user.tokenVersion || 0)) {
+      clearSessionCookie(res);
       if (isApi) return res.status(401).json({ error: 'User not found' });
       return res.redirect('/login');
     }
     if (user.tier === 'suspended') {
-      res.clearCookie('token');
+      clearSessionCookie(res);
       if (isApi) return res.status(403).json({ error: 'Account suspended. Contact support.' });
       return res.redirect('/login?error=suspended');
     }

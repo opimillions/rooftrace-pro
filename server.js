@@ -10,8 +10,14 @@ const cron = require('node-cron');
 
 const { userOps, lookupOps, alertOps } = require('./db');
 const { generateToken, requireAuth, requireAdmin, requireActiveSubscription } = require('./auth');
+const security = require('./lib/security');
+const mailer = require('./lib/mailer');
 
 const app = express();
+// Railway is one proxy hop in front of the app; use the real visitor address for limits.
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+app.use(security.headers());
 const PORT = process.env.PORT || 3000;
 
 // Stripe signs the raw webhook body, so that one route must skip the JSON parser
@@ -63,81 +69,98 @@ app.get('/admin', requireAuth, requireAdmin, (req, res) => res.sendFile(path.joi
 app.get('/admin/pricing', requireAuth, requireAdmin, (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin-pricing.html')));
 app.get('/admin/accuracy', requireAuth, requireAdmin, (req, res) => res.sendFile(path.join(__dirname, 'public', 'admin-accuracy.html')));
 
+const TOO_MANY = min => `Too many wrong passwords. Try again in ${min} minute${min === 1 ? '' : 's'}, or reset your password.`;
+
+/** Checks email + password with attempt limits. Answers the request itself and returns null on failure. */
+async function signIn(req, res) {
+  const { email, password } = req.body || {};
+  if (typeof email !== 'string' || typeof password !== 'string' || !email || !password || email.length > 254 || password.length > 200) {
+    res.status(400).json({ error: 'Email and password required' }); return null;
+  }
+  const wait = security.lockedFor(email, req.ip);
+  if (wait) { res.status(429).json({ error: TOO_MANY(wait) }); return null; }
+  const user = await userOps.findByEmail(email);
+  if (!user || !userOps.verifyPassword(user, password)) {
+    security.recordFailure(email, req.ip);
+    res.status(401).json({ error: 'Invalid email or password' }); return null;
+  }
+  security.clearFailures(email);
+  if (user.tier === 'suspended') { res.status(403).json({ error: 'Account suspended. Contact support.' }); return null; }
+  await userOps.updateLastLogin(user._id);
+  return user;
+}
+
 app.post('/api/auth/login', async (req, res) => {
-  const { email, password } = req.body;
-  if (!email || !password) return res.status(400).json({ error: 'Email and password required' });
   try {
-    const user = await userOps.findByEmail(email);
-    if (!user || !userOps.verifyPassword(user, password)) return res.status(401).json({ error: 'Invalid email or password' });
-    if (user.tier === 'suspended') return res.status(403).json({ error: 'Account suspended. Contact support.' });
-    await userOps.updateLastLogin(user._id);
-    const token = generateToken(user);
-    res.cookie('token', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', maxAge: 7*24*60*60*1000 });
+    const user = await signIn(req, res); if (!user) return;
+    security.setSessionCookie(res, generateToken(user));
     res.json({ success: true, redirect: user.role === 'admin' ? '/admin' : '/tool' });
-  } catch (err) { res.status(500).json({ error: 'Login failed' }); }
+  } catch (err) { console.error('[login]', err.message); res.status(500).json({ error: 'Login failed' }); }
 });
 
 app.post('/api/auth/register', async (req, res) => {
-  const { email, password, name, company } = req.body;
+  const b = req.body || {};
+  const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const email = text(b.email, 255), name = text(b.name, 100), company = text(b.company, 120);
+  const password = typeof b.password === 'string' ? b.password : '';
   if (!email || !password || !name) return res.status(400).json({ error: 'Name, email, and password required' });
-  if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  if (email.length > 254 || !/^[^\s@<>"'`]+@[^\s@<>"'`]+\.[^\s@<>"'`]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+  if (password.length < 8 || password.length > 200) return res.status(400).json({ error: 'Password must be 8 to 200 characters' });
+  if (!security.signupAllowed(req.ip)) return res.status(429).json({ error: 'Too many sign-ups from this network. Try again later or call (817) 618-9884.' });
   try {
     const existing = await userOps.findByEmail(email);
     if (existing) return res.status(409).json({ error: 'An account with this email already exists' });
     await userOps.create({ email, password, name, company, role: 'subscriber', tier: 'trial', lookupLimit: 1 });
     const user = await userOps.findByEmail(email);
-    const token = generateToken(user);
-    res.cookie('token', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', maxAge: 7*24*60*60*1000 });
+    security.setSessionCookie(res, generateToken(user));
     res.json({ success: true, redirect: '/tool' });
-  } catch (err) { res.status(500).json({ error: 'Registration failed' }); }
+  } catch (err) { console.error('[register]', err.message); res.status(500).json({ error: 'Registration failed' }); }
 });
 
 // Token login for the RoofTrace Scan iPhone app (sent back as a Bearer token)
 app.post('/api/auth/token', async (req, res) => {
-  const { email, password } = req.body || {};
-  if (!email || !password) return res.status(400).json({ error: 'Email and password required' });
   try {
-    const user = await userOps.findByEmail(email);
-    if (!user || !userOps.verifyPassword(user, password)) return res.status(401).json({ error: 'Invalid email or password' });
-    if (user.tier === 'suspended') return res.status(403).json({ error: 'Account suspended. Contact support.' });
-    await userOps.updateLastLogin(user._id);
+    const user = await signIn(req, res); if (!user) return;
     res.json({ token: generateToken(user), user: { name: user.name, email: user.email, company: user.company } });
-  } catch (err) { res.status(500).json({ error: 'Login failed' }); }
+  } catch (err) { console.error('[token]', err.message); res.status(500).json({ error: 'Login failed' }); }
 });
 
-app.post('/api/auth/logout', (req, res) => { res.clearCookie('token'); res.json({ success: true }); });
+app.post('/api/auth/logout', (req, res) => { security.clearSessionCookie(res); res.json({ success: true }); });
 
 // Forgot/Reset password
 app.post('/api/auth/forgot-password', async (req, res) => {
-  const { email } = req.body;
+  const email = req.body && req.body.email;
+  if (typeof email !== 'string' || !email || email.length > 254) return res.status(400).json({ error: 'Email required' });
+  // Limit reset emails per address and per network. Always answer the same, so nobody can test which emails have accounts.
+  if (security.lockedFor('reset:' + email, req.ip)) return res.json({ success: true });
+  security.recordFailure('reset:' + email, req.ip);
   try {
-    const user = await userOps.findByEmail(email || '');
+    const user = await userOps.findByEmail(email);
     if (user) {
-      const crypto = require('crypto');
-      const token = crypto.randomBytes(32).toString('hex');
-      const expires = new Date(Date.now() + 60*60*1000).toISOString();
-      await userOps.setResetToken(email, token, expires);
-      const resetUrl = `${process.env.BASE_URL}/reset-password?token=${token}`;
-      if (process.env.SMTP_HOST) {
-        const nodemailer = require('nodemailer');
-        const t = nodemailer.createTransport({ host: process.env.SMTP_HOST, port: parseInt(process.env.SMTP_PORT||'587'), auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } });
-        await t.sendMail({ from: process.env.SMTP_FROM, to: email, subject: 'Reset your RoofTrace Pro password', html: `<p>Click to reset your password: <a href="${resetUrl}">${resetUrl}</a></p><p>Expires in 1 hour.</p>` });
-      } else { console.log(`\nROOFTRACE RESET LINK for ${email}:\n${resetUrl}\n`); }
+      const token = require('crypto').randomBytes(32).toString('hex');
+      await userOps.setResetToken(user.email, token, new Date(Date.now() + 60 * 60 * 1000).toISOString());
+      const resetUrl = `${mailer.baseUrl()}/reset-password?token=${token}`;
+      // Never write the link to the logs: anyone who can read logs could use it.
+      if (!mailer.isConfigured()) console.error('[reset] Password reset requested, but email is not set up (RESEND_API_KEY and EMAIL_FROM).');
+      else if (!(await mailer.sendMail({
+        to: user.email, subject: 'Reset your RoofTrace Pro password',
+        html: mailer.layout('Password reset', `<p>Click below to reset your password. This link expires in 1 hour.</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you didn't ask for this, ignore this email.</p>`),
+      }))) console.error('[reset] Password reset email failed to send.');
     }
-    res.json({ success: true });
-  } catch (err) { res.json({ success: true }); }
+  } catch (err) { console.error('[reset]', err.message); }
+  res.json({ success: true });
 });
 
 app.post('/api/auth/reset-password', async (req, res) => {
-  const { token, password } = req.body;
-  if (!token || !password || password.length < 8) return res.status(400).json({ error: 'Invalid request' });
+  const { token, password } = req.body || {};
+  if (typeof token !== 'string' || typeof password !== 'string' || !token || password.length < 8 || password.length > 200) return res.status(400).json({ error: 'Invalid request' });
   try {
     const user = await userOps.findByResetToken(token);
     if (!user) return res.status(400).json({ error: 'Invalid or expired reset link.' });
-    const bcrypt = require('bcryptjs');
-    await userOps.clearResetToken(user._id, bcrypt.hashSync(password, 12));
+    await userOps.clearResetToken(user._id, require('bcryptjs').hashSync(password, 12));
+    security.clearFailures(user.email);
     res.json({ success: true });
-  } catch (err) { res.status(500).json({ error: 'Reset failed' }); }
+  } catch (err) { console.error('[reset]', err.message); res.status(500).json({ error: 'Reset failed' }); }
 });
 
 // ── Tool Route (protected) ────────────────────────────────────────────────────
@@ -186,7 +209,8 @@ app.get('/api/admin/stats', requireAuth, requireAdmin, async (req, res) => {
   res.json({ users: { total: allUsers.length, pro: allUsers.filter(u=>u.tier==='pro').length, trial: allUsers.filter(u=>u.tier==='trial').length, client: allUsers.filter(u=>u.tier==='client').length }, lookups: { total: 0, today: 0 }, recentAlerts: [], recentLookups: [] });
 });
 app.get('/api/me', requireAuth, async (req, res) => {
-  const { passwordHash, ...user } = req.user;
+  // Never send secrets back to the browser, even the user's own.
+  const { passwordHash, resetToken, resetTokenExpires, tokenVersion, ...user } = req.user;
   res.json({ user });
 });
 
@@ -208,7 +232,7 @@ app.post('/api/account/delete', requireAuth, async (req, res) => {
     }
   }
   await userOps.deleteWithData(req.user._id);
-  res.clearCookie('token');
+  security.clearSessionCookie(res);
   res.json({ success: true });
 });
 
@@ -344,7 +368,6 @@ cron.schedule('0 0 1 * *', () => userOps.resetMonthlyLookups(), { timezone: 'Ame
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`\nRoofTrace Pro running on http://0.0.0.0:${PORT}`);
-  console.log(`Admin: ${process.env.ADMIN_EMAIL}\n`);
 });
 
 module.exports = app;

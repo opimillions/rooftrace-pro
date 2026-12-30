@@ -5,6 +5,7 @@ const Datastore = require('nedb-promises');
 const bcrypt = require('bcryptjs');
 const path = require('path');
 const fs = require('fs');
+const sha256 = s => require('crypto').createHash('sha256').update(String(s)).digest('hex');
 
 // Use Railway persistent volume if available, otherwise local data dir
 const DATA_DIR = process.env.RAILWAY_VOLUME_MOUNT_PATH
@@ -96,23 +97,26 @@ const userOps = {
 
   async getAll() {
     const all = await users.find({}).sort({ createdAt: -1 });
-    return all.map(u => { const { passwordHash, ...rest } = u; return rest; });
+    return all.map(u => { const { passwordHash, resetToken, resetTokenExpires, tokenVersion, ...rest } = u; return rest; });
   },
 
   async update(id, data) {
     return users.update({ _id: id }, { $set: data });
   },
 
+  // Only a hash of the emailed token is stored.
   async setResetToken(email, token, expiresAt) {
-    return users.update({ email: email.toLowerCase() }, { $set: { resetToken: token, resetTokenExpires: expiresAt } });
+    return users.update({ email: email.toLowerCase() }, { $set: { resetToken: sha256(token), resetTokenExpires: expiresAt } });
   },
 
   async findByResetToken(token) {
-    return users.findOne({ resetToken: token, resetTokenExpires: { $gt: new Date().toISOString() } });
+    // Must be the exact token as text: an object here could be read as a database search.
+    if (typeof token !== 'string' || !token) return null;
+    return users.findOne({ resetToken: sha256(token), resetTokenExpires: { $gt: new Date().toISOString() } });
   },
 
   async clearResetToken(id, newPasswordHash) {
-    return users.update({ _id: id }, { $set: { passwordHash: newPasswordHash, resetToken: null, resetTokenExpires: null } });
+    return users.update({ _id: id }, { $set: { passwordHash: newPasswordHash, resetToken: null, resetTokenExpires: null }, $inc: { tokenVersion: 1 } });
   },
 
   async delete(id) {
@@ -396,8 +400,16 @@ const pricingOps = {
 
 // ── Seed Admin ────────────────────────────────────────────────────────────────
 async function seedAdmin() {
-  const adminEmail = process.env.ADMIN_EMAIL || 'ryan@thepublicadjustertx.com';
-  const adminPassword = process.env.ADMIN_PASSWORD || 'FirstCall2026!';
+  const adminEmail = process.env.ADMIN_EMAIL;
+  const adminPassword = process.env.ADMIN_PASSWORD;
+  if (!adminEmail || !adminPassword) {
+    console.warn('[security] ADMIN_EMAIL / ADMIN_PASSWORD not set: admin account not created or synced.');
+    return;
+  }
+  // An old default password was published in this repo's history.
+  if (sha256(adminPassword) === '76683f5e6e15a0819301020f65fdf83bd12ff3e29bcee45d6f456f3dac4bd499') {
+    console.warn('[security] ADMIN_PASSWORD is the old published default. Change it now.');
+  }
   const existing = await userOps.findByEmail(adminEmail);
   if (!existing) {
     await userOps.create({

@@ -112,10 +112,11 @@ async function loadUsers() {
   renderUsers();
 }
 
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function renderUsers() {
   const tbody = document.getElementById('usersBody');
   tbody.innerHTML = allUsers.map(u => {
-    const id = u._id || u.id || '';
+    const id = String(u._id || u.id || '').replace(/[^A-Za-z0-9_-]/g, '');
     const lookups = u.lookupsThisMonth ?? u.lookups_this_month ?? 0;
     const limit = (u.lookupLimit !== undefined ? u.lookupLimit : u.lookup_limit) ?? 1;
     const status = u.subscriptionStatus || u.subscription_status || 'inactive';
@@ -125,18 +126,18 @@ function renderUsers() {
     const isAdmin = u.role === 'admin';
     const tiers = ['trial','starter','pro','team','enterprise','client','suspended'];
     return `<tr>
-      <td><strong>${u.name||'—'}</strong></td>
-      <td style="font-size:0.85em">${u.email}</td>
-      <td style="font-size:0.85em">${u.company||'-'}</td>
-      <td><span class="badge badge-${tier}">${tier.toUpperCase()}</span></td>
-      <td><span class="badge badge-${status==='active'?'active':'inactive'}">${status}</span></td>
+      <td><strong>${esc(u.name||'—')}</strong></td>
+      <td style="font-size:0.85em">${esc(u.email)}</td>
+      <td style="font-size:0.85em">${esc(u.company||'-')}</td>
+      <td><span class="badge badge-${esc(tier)}">${esc(tier.toUpperCase())}</span></td>
+      <td><span class="badge badge-${status==='active'?'active':'inactive'}">${esc(status)}</span></td>
       <td>${lookups}${limit===-1?'':'/'+limit}</td>
       <td style="font-size:0.82em">${dateStr}</td>
       <td>
         <select class="tier-select" onchange="changeTier('${id}', this.value)" ${isAdmin?'disabled':''}>
           ${tiers.map(t=>`<option value="${t}" ${t===tier?'selected':''}>${t.charAt(0).toUpperCase()+t.slice(1)}</option>`).join('')}
         </select>
-        ${!isAdmin?`<button class="btn btn-sm btn-danger" style="margin-left:6px" onclick="deleteUser('${id}','${u.email}')">Delete</button>`:''}
+        ${!isAdmin?`<button class="btn btn-sm btn-danger" style="margin-left:6px" onclick="deleteUser('${id}')">Delete</button>`:''}
       </td>
     </tr>`;
   }).join('');
@@ -152,7 +153,8 @@ async function changeTier(id, tier) {
   else { const d = await res.json(); alert('Error: ' + (d.error||'Unknown error')); loadUsers(); }
 }
 
-async function deleteUser(id, email) {
+async function deleteUser(id) {
+  const email = (allUsers.find(u => (u._id || u.id) === id) || {}).email || 'this user';
   if (!confirm(`Delete user ${email}? This cannot be undone.`)) return;
   await fetch(`/api/admin/users/${id}`, { method: 'DELETE' });
   loadUsers();
